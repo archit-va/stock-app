@@ -1,0 +1,351 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { addDoc, collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore'
+import { db } from '../firebase'
+import { useAuth } from '../auth'
+import { useCatalog } from '../catalog'
+import { useLocations, useOpenSessions } from '../hooks'
+import { clearLocation, removeScan, writeScan } from '../scanApi'
+import { feedback } from '../lib/feedback'
+import { cleanBarcode, makeGid } from '../lib/keys'
+import { flagNeedsPhoto, useGroupLive } from '../groups'
+import { ColourDot } from '../components/ColourDot'
+import { audit } from '../audit'
+import CameraScan from '../components/CameraScan'
+import PhoneLink from '../components/PhoneLink'
+import { Badge, btn, btn2, btnDanger, Card, inp } from '../ui'
+
+const tone = { notStarted: 'slate', inProgress: 'amber', done: 'green' }
+const timeOf = (t) => (t?.toDate ? t.toDate().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '')
+
+export default function Scan() {
+  const { name } = useAuth()
+  const cat = useCatalog()
+  const sessions = useOpenSessions()
+  const locations = useLocations()
+  const [sid, setSid] = useState(localStorage.getItem('sid') || '')
+  const [locId, setLocId] = useState(localStorage.getItem('loc') || '')
+
+  const session = sessions.list.find((s) => s.id === sid)
+  const loc = locations.list.find((l) => l.id === locId)
+
+  useEffect(() => {
+    if (sessions.loaded && !session && sessions.list.length === 1) { setSid(sessions.list[0].id); localStorage.setItem('sid', sessions.list[0].id) }
+  }, [sessions, session])
+
+  if (cat.status === 'loading' || cat.status === 'idle') return <Card>Loading catalog…</Card>
+  if (cat.status === 'error') return <Card><p className="text-red-600 text-sm">Could not load the catalog: {String(cat.error?.message || cat.error)}</p><button className={`${btn} mt-2`} onClick={cat.reload}>Retry</button></Card>
+  if (!cat.map.size && !cat.news.size) return <Card>The catalog is empty. An admin needs to import the Excel file first.</Card>
+
+  if (!session) {
+    return (
+      <Card>
+        <h2 className="text-lg font-semibold mb-2">Choose a stock-take session</h2>
+        {!sessions.loaded && <p className="text-sm text-slate-500">Loading…</p>}
+        {sessions.loaded && !sessions.list.length && <p className="text-sm text-slate-600">No open session. Ask an admin to create one (Setup &gt; Sessions).</p>}
+        <div className="flex flex-wrap gap-2">
+          {sessions.list.map((s) => <button key={s.id} className={btn} onClick={() => { setSid(s.id); localStorage.setItem('sid', s.id) }}>{s.name}</button>)}
+        </div>
+      </Card>
+    )
+  }
+
+  async function pickLoc(l) {
+    if (l.status === 'inProgress' && l.claimedBy && l.claimedBy !== name &&
+      !window.confirm(`${l.claimedBy} is already counting ${l.name}. Join anyway?`)) return
+    if (l.status === 'done' && !window.confirm(`${l.name} is marked done. Count it again?`)) return
+    try { await updateDoc(doc(db, 'locations', l.id), { status: 'inProgress', claimedBy: name }) } catch { /* status is informational */ }
+    localStorage.setItem('loc', l.id); setLocId(l.id)
+  }
+
+  if (!loc) {
+    return (
+      <Card>
+        <div className="flex items-center justify-between mb-2">
+          <h2 className="text-lg font-semibold">Select location</h2>
+          <span className="text-sm text-slate-600">{session.name} · <button className="underline" onClick={() => { setSid(''); localStorage.removeItem('sid') }}>change</button></span>
+        </div>
+        <p className="text-sm text-slate-600 mb-3">Scanning stays locked until you choose where you are counting.</p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {locations.list.map((l) => (
+            <button key={l.id} onClick={() => pickLoc(l)} className="rounded-xl border border-slate-300 bg-white p-3 text-left active:bg-slate-100">
+              <div className="font-medium">{l.name}</div>
+              <Badge tone={tone[l.status]}>{l.status}{l.claimedBy ? ` · ${l.claimedBy}` : ''}</Badge>
+            </button>
+          ))}
+        </div>
+        {locations.loaded && !locations.list.length && <p className="text-sm text-slate-600">No locations yet. An admin adds them under Setup &gt; Locations.</p>}
+      </Card>
+    )
+  }
+  return <ScanView key={`${sid}:${loc.id}`} session={session} loc={loc} onChangeLoc={() => { localStorage.removeItem('loc'); setLocId('') }} />
+}
+
+function ScanView({ session, loc, onChangeLoc }) {
+  const { user, name, role } = useAuth()
+  const cat = useCatalog()
+  const sid = session.id
+  const me = useMemo(() => ({ uid: user.uid, name }), [user.uid, name])
+  const [counts, setCounts] = useState(new Map())
+  const [scans, setScans] = useState([])
+  const [tab, setTab] = useState('live')
+  const [mine, setMine] = useState(false)
+  const [card, setCard] = useState(null)
+  const [unknown, setUnknown] = useState(null)
+  const [toast, setToast] = useState('')
+  const [camera, setCamera] = useState(false)
+  const [existing, setExisting] = useState(0)
+  const [q, setQ] = useState('')
+  const inputRef = useRef(null)
+  const last = useRef({ code: '', t: 0 })
+  const first = useRef(true)
+  const flagged = useRef(new Set())
+  const g = useGroupLive(card?.entry?.[4])
+
+  useEffect(() => onSnapshot(query(collection(db, 'sessions', sid, 'counts'), where('locationId', '==', loc.id)), (sn) => {
+    const m = new Map()
+    sn.forEach((d) => { const x = d.data(); if (x.qty > 0) m.set(x.barcode, x.qty) })
+    setCounts(m)
+    if (first.current) { first.current = false; setExisting([...m.values()].reduce((a, b) => a + b, 0)) }
+  }, (e) => setToast(e.message)), [sid, loc.id])
+
+  useEffect(() => onSnapshot(
+    query(collection(db, 'sessions', sid, 'scans'), where('locationId', '==', loc.id), orderBy('at', 'desc'), limit(100)),
+    (sn) => setScans(sn.docs.map((d) => ({ id: d.id, pending: d.metadata.hasPendingWrites, ...d.data({ serverTimestamps: 'estimate' }) }))),
+    (e) => setToast(e.message)), [sid, loc.id])
+
+  // Photo pending: flag the design once per device when it has no image yet.
+  useEffect(() => {
+    if (!card || !g.loaded || g.data?.imageUrl) return
+    const gid = card.entry[4]
+    if (flagged.current.has(gid)) return
+    flagged.current.add(gid)
+    flagNeedsPhoto(gid, { brand: card.entry[1], style: card.entry[3], name: card.entry[0] }, loc.name, !!g.data).catch(() => {})
+  }, [card, g.loaded, g.data?.imageUrl, loc.name])
+
+  // Keep the hardware-scanner input focused whenever nothing else is being edited.
+  useEffect(() => {
+    const t = setInterval(() => {
+      const a = document.activeElement
+      if (!camera && !unknown && (!a || a === document.body)) inputRef.current?.focus()
+    }, 800)
+    return () => clearInterval(t)
+  }, [camera, unknown])
+
+  const total = useMemo(() => [...counts.values()].reduce((a, b) => a + b, 0), [counts])
+  const myScans = scans.filter((s) => s.uid === user.uid)
+  const onErr = (e) => setToast(String(e.message || e))
+
+  const add = (barcode, qty, source) => writeScan({ sid, locId: loc.id, barcode, qty, source, user: me, onErr })
+
+  function onCode(raw) {
+    const code = cleanBarcode(raw)
+    if (!code) return
+    const entry = cat.lookup(code)
+    if (!entry) { feedback('bad'); setUnknown(code); return }
+    const now = Date.now()
+    const dup = last.current.code === code && now - last.current.t < 2000
+    last.current = { code, t: now }
+    add(code, 1, 'scan')
+    feedback(dup ? 'warn' : 'ok')
+    setToast('')
+    setCard({ code, entry, dup, at: now })
+  }
+
+  const onKey = (e) => {
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault()
+      const v = e.currentTarget.value
+      e.currentTarget.value = ''
+      if (v.trim()) onCode(v)
+    }
+  }
+
+  const undoLast = () => { if (myScans[0]) removeScan({ sid, scan: myScans[0], user: me, onErr }); setCard(null) }
+  const delScan = (s) => {
+    if (!window.confirm('Delete this scan?')) return
+    removeScan({ sid, scan: s, user: me, onErr })
+    audit('scan.delete', `${s.barcode} x${s.qty} at ${loc.name} (scanned by ${s.name})`)
+  }
+  const setExact = (barcode, cur) => {
+    const v = window.prompt(`Exact quantity of this item at ${loc.name}`, String(cur))
+    if (v === null) return
+    const n = parseInt(v, 10)
+    if (!(n >= 0)) return setToast('Enter a whole number, 0 or more.')
+    if (n !== cur) add(barcode, n - cur, 'manual')
+  }
+
+  async function saveUnknown() {
+    try { await addDoc(collection(db, 'sessions', sid, 'unknown'), { barcode: unknown, locationId: loc.id, uid: user.uid, name, at: serverTimestamp() }) } catch (e) { onErr(e) }
+    setUnknown(null)
+  }
+  async function quickAdd(f) {
+    const item = { barcode: unknown, name: f.name.trim(), brand: f.brand.trim(), size: f.size.trim(), style: f.style.trim() }
+    item.gid = makeGid(item.brand, item.style, item.name)
+    try {
+      await setDoc(doc(db, 'newItems', unknown), { ...item, by: name, at: serverTimestamp() })
+    } catch (e) { return onErr(new Error('Could not add the item (it may already exist): ' + e.message)) }
+    const code = unknown
+    setUnknown(null)
+    add(code, 1, 'scan')
+    feedback('ok')
+    setCard({ code, entry: [item.name, item.brand, item.size, item.style, item.gid], dup: false, at: Date.now() })
+  }
+
+  async function markDone() {
+    if (!window.confirm(`Mark ${loc.name} as done?`)) return
+    try { await updateDoc(doc(db, 'locations', loc.id), { status: 'done', claimedBy: '' }) } catch { /* informational */ }
+    onChangeLoc()
+  }
+  async function clearHere() {
+    if (!window.confirm(`Delete ALL counts at ${loc.name} in this session and start again?`)) return
+    try { const n = await clearLocation(sid, loc.id); audit('location.clear', `${loc.name}: ${n} scans removed`); setExisting(0); setCard(null) } catch (e) { onErr(e) }
+  }
+
+  const searchRes = useMemo(() => (q.trim().length >= 2 ? cat.search(q) : []), [q, cat])
+  const rows = (mine ? myScans : scans)
+  const photoPending = card && g.loaded && !g.data?.imageUrl
+
+  return (
+    <div className="space-y-3">
+      <Card className="flex flex-wrap items-center gap-2 !p-3">
+        <div className="min-w-0">
+          <div className="text-xs text-slate-500">{session.name}</div>
+          <div className="font-semibold text-lg leading-tight">{loc.name}</div>
+        </div>
+        <div className="ml-auto flex flex-wrap gap-2 print:hidden">
+          <PhoneLink />
+          <button className={btn2} onClick={() => setCamera(true)}>Camera</button>
+          <button className={btn2} onClick={onChangeLoc}>Change location</button>
+          <button className={btn2} onClick={markDone}>Mark done</button>
+        </div>
+      </Card>
+
+      {existing > 0 && (
+        <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm flex flex-wrap items-center gap-2">
+          <span>{loc.name} already has {existing} pieces counted in this session.</span>
+          <button className={btn2} onClick={() => setExisting(0)}>Continue adding</button>
+          {role === 'admin' && <button className={btnDanger} onClick={clearHere}>Clear and restart</button>}
+        </div>
+      )}
+
+      <Card className="!p-3">
+        <input ref={inputRef} autoFocus onKeyDown={onKey} className={`${inp} text-lg`} placeholder="Scan barcode here…" inputMode="none" aria-label="Scan barcode" />
+        <div className="mt-2 flex gap-4 text-sm text-slate-600">
+          <span><b className="text-slate-900">{total}</b> pieces here</span>
+          <span><b className="text-slate-900">{counts.size}</b> barcodes</span>
+        </div>
+        {toast && <p className="text-sm text-red-600 mt-1">{toast}</p>}
+      </Card>
+
+      {card && (
+        <Card className={`!p-3 flex gap-3 ${card.dup ? 'border-amber-400 bg-amber-50' : 'border-green-300 bg-green-50'}`}>
+          {(g.data?.thumbUrl || g.data?.imageUrl || g.data?.tiny)
+            ? <img src={g.data.thumbUrl || g.data.imageUrl || g.data.tiny} alt="" className="w-24 h-24 rounded-lg object-cover bg-white shrink-0" />
+            : <div className="w-24 h-24 rounded-lg bg-white text-slate-400 text-xs flex items-center justify-center shrink-0">no photo</div>}
+          <div className="min-w-0 flex-1">
+            <div className="text-lg font-semibold leading-tight">{card.entry[0]}</div>
+            <div className="text-sm text-slate-700">{card.entry[1]}{card.entry[3] ? ` · ${card.entry[3]}` : ''}{card.entry[2] ? ` · Size ${card.entry[2]}` : ''} <ColourDot label={g.data?.colour} /></div>
+            <div className="text-sm mt-1">At {loc.name}: <b className="text-xl">{counts.get(card.code) || 0}</b></div>
+            <div className="flex flex-wrap gap-1 mt-1 items-center">
+              {card.dup && <Badge tone="amber">Possible double scan</Badge>}
+              {photoPending && <Badge tone="amber">Photo pending</Badge>}
+              <button className={`${card.dup ? btn : btn2} !py-1`} onClick={undoLast}>Undo</button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      <Card className="!p-3">
+        <input className={inp} placeholder="Barcode damaged? Search item by name, brand or size…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {searchRes.length > 0 && (
+          <ul className="mt-2 divide-y divide-slate-100 max-h-72 overflow-auto">
+            {searchRes.map(([b, e]) => (
+              <li key={b} className="py-1.5 flex items-center gap-2">
+                <div className="min-w-0 flex-1 text-sm"><b>{e[0]}</b> · {e[1]} {e[3]} {e[2] && `· ${e[2]}`}<div className="text-xs text-slate-500">{b}</div></div>
+                <button className={btn} onClick={() => { onCode(b); setQ('') }}>+1</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <div className="flex items-center gap-2 print:hidden">
+        {[['live', 'Live scans'], ['items', 'Counted items']].map(([k, l]) => (
+          <button key={k} onClick={() => setTab(k)} className={`px-3 py-1.5 rounded-full text-sm ${tab === k ? 'bg-slate-900 text-white' : 'bg-white border border-slate-300'}`}>{l}</button>
+        ))}
+        <button className={`${btnDanger} ml-auto`} onClick={undoLast} disabled={!myScans.length}>Undo last scan</button>
+      </div>
+
+      {tab === 'live' ? (
+        <Card className="!p-3">
+          <label className="text-sm flex items-center gap-2 mb-2"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Only my scans</label>
+          <ul className="divide-y divide-slate-100">
+            {rows.map((s) => {
+              const e = cat.lookup(s.barcode)
+              return (
+                <li key={s.id} className="py-1.5 flex items-center gap-2 text-sm">
+                  <span className="text-xs text-slate-500 w-16 shrink-0">{timeOf(s.at)}</span>
+                  <span className="min-w-0 flex-1 truncate">{e ? `${e[0]} · ${e[1]}${e[2] ? ' · ' + e[2] : ''}` : s.barcode}</span>
+                  <span className={`font-semibold ${s.qty < 0 ? 'text-red-600' : ''}`}>{s.qty > 0 ? '+' : ''}{s.qty}</span>
+                  <span className="text-xs text-slate-500 hidden sm:inline">{s.name}</span>
+                  {s.pending && <span className="text-xs text-amber-600">syncing</span>}
+                  {(s.uid === user.uid || role === 'admin') && <button className="text-red-600 text-xs underline" onClick={() => delScan(s)}>delete</button>}
+                </li>
+              )
+            })}
+            {!rows.length && <li className="py-2 text-sm text-slate-500">No scans yet.</li>}
+          </ul>
+        </Card>
+      ) : (
+        <Card className="!p-3">
+          <ul className="divide-y divide-slate-100">
+            {[...counts].sort((a, b) => b[1] - a[1]).map(([b, n]) => {
+              const e = cat.lookup(b)
+              return (
+                <li key={b} className="py-1.5 flex items-center gap-2 text-sm">
+                  <span className="min-w-0 flex-1 truncate">{e ? `${e[0]} · ${e[1]}${e[2] ? ' · ' + e[2] : ''}` : b}</span>
+                  <button className={btn2} onClick={() => add(b, -1, 'manual')}>−</button>
+                  <button className="min-w-10 font-semibold underline" onClick={() => setExact(b, n)}>{n}</button>
+                  <button className={btn2} onClick={() => add(b, 1, 'manual')}>+</button>
+                </li>
+              )
+            })}
+            {!counts.size && <li className="py-2 text-sm text-slate-500">Nothing counted here yet.</li>}
+          </ul>
+        </Card>
+      )}
+
+      {unknown && <UnknownDialog code={unknown} onSave={saveUnknown} onAdd={quickAdd} onClose={() => setUnknown(null)} />}
+      {camera && <CameraScan onCode={onCode} onClose={() => setCamera(false)} />}
+    </div>
+  )
+}
+
+function UnknownDialog({ code, onSave, onAdd, onClose }) {
+  const [f, setF] = useState({ name: '', brand: '', size: '', style: '' })
+  const [form, setForm] = useState(false)
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  return (
+    <div className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center p-3">
+      <div className="bg-white rounded-2xl p-4 w-full max-w-md border-2 border-red-400">
+        <h3 className="font-semibold text-red-700">Unknown barcode</h3>
+        <p className="font-mono text-sm mb-3">{code}</p>
+        {!form ? (
+          <div className="flex flex-col gap-2">
+            <button className={btn} onClick={() => setForm(true)}>Add as new item and count it</button>
+            <button className={btn2} onClick={onSave}>Save to unknown list (not counted)</button>
+            <button className={btn2} onClick={onClose}>Dismiss</button>
+          </div>
+        ) : (
+          <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); onAdd(f) }}>
+            <input className={inp} placeholder="Item name *" value={f.name} onChange={set('name')} autoFocus />
+            <input className={inp} placeholder="Brand *" value={f.brand} onChange={set('brand')} />
+            <div className="flex gap-2"><input className={inp} placeholder="Size" value={f.size} onChange={set('size')} /><input className={inp} placeholder="Style" value={f.style} onChange={set('style')} /></div>
+            <div className="flex gap-2"><button className={btn} disabled={!f.name.trim() || !f.brand.trim()}>Add and count</button><button type="button" className={btn2} onClick={onClose}>Cancel</button></div>
+            <p className="text-xs text-slate-500">Prices are added later by an admin.</p>
+          </form>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,128 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function isStaff() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true;
+    }
+    function isUser() { return isAdmin() || isStaff(); }
+    function sessionOpen(sid) {
+      return get(/databases/$(database)/documents/sessions/$(sid)).data.status == 'open';
+    }
+    function only(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    // Admins are added manually in the Firebase console; never writable from the app.
+    match /admins/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+    match /staff/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    // Public list of staff names for the login screen (no prices, no secrets).
+    match /meta/staffList {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /meta/{d} {
+      allow read: if isUser();
+      allow write: if isAdmin();
+    }
+
+    match /catalog/{id} {
+      allow read: if isUser();
+      allow write: if isAdmin();
+    }
+    // Prices: admin only. Staff can never read these.
+    match /catalogPrices/{id} {
+      allow read, write: if isAdmin();
+    }
+    // Rate only (selling price): staff may read it. Pur.P., MRP and WP stay in catalogPrices.
+    match /catalogRates/{id} {
+      allow read: if isUser();
+      allow write: if isAdmin();
+    }
+    // Rate changes proposed by staff (or anyone): shown as "pending" until the admin applies them.
+    match /rateEdits/{gid} {
+      allow read: if isUser();
+      allow create, update: if isUser()
+        && request.resource.data.keys().hasOnly(['rate', 'uid', 'by', 'label', 'at'])
+        && request.resource.data.rate is number && request.resource.data.rate >= 0 && request.resource.data.rate < 10000000
+        && request.resource.data.uid == request.auth.uid;
+      allow delete: if isAdmin();
+    }
+    // Quick-add of unknown barcodes by staff: create only, admin reviews.
+    match /newItems/{barcode} {
+      allow read: if isUser();
+      allow create: if isUser();
+      allow update, delete: if isAdmin();
+    }
+
+    match /groups/{id} {
+      allow read: if isUser();
+      allow create: if isAdmin()
+        || (isStaff() && request.resource.data.needsPhoto == true && !('imageUrl' in request.resource.data));
+      allow update: if isAdmin()
+        || (isStaff() && only(['imageUrl', 'thumbUrl', 'needsPhoto', 'lastScanned', 'lastLoc', 'tiny', 'colour', 'colourSrc', 'custom', 'checked'])
+            // the photo detector (colourSrc 'auto') may not overwrite a colour set by hand; a hand edit may
+            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['colour', 'colourSrc'])
+                || request.resource.data.get('colourSrc', '') == 'manual'
+                || resource.data.get('colourSrc', '') != 'manual'));
+      allow delete: if isAdmin();
+    }
+
+    match /locations/{id} {
+      allow read: if isUser();
+      allow write: if isAdmin();
+      allow update: if isStaff() && only(['status', 'claimedBy']);
+    }
+
+    match /sessions/{sid} {
+      allow read: if isUser();
+      allow create, update: if isAdmin();
+      allow delete: if false;
+
+      match /scans/{id} {
+        allow read: if isUser();
+        allow create: if isUser() && sessionOpen(sid) && request.resource.data.uid == request.auth.uid;
+        allow delete: if isUser() && sessionOpen(sid) && (isAdmin() || resource.data.uid == request.auth.uid);
+        allow update: if false;
+      }
+      match /counts/{id} {
+        allow read: if isUser();
+        allow write: if isUser() && sessionOpen(sid);
+      }
+      match /stats/{uid} {
+        allow read: if isUser();
+        allow write: if isUser() && request.auth.uid == uid && sessionOpen(sid);
+      }
+      match /unknown/{id} {
+        allow read: if isUser();
+        allow create: if isUser() && sessionOpen(sid);
+        allow delete: if isAdmin();
+      }
+    }
+
+    match /settings/{d} {
+      allow read: if isUser();
+      allow write: if isAdmin();
+    }
+    match /auditLog/{id} {
+      allow read: if isAdmin();
+      allow create: if isUser();
+      allow update, delete: if false;
+    }
+    match /importLogs/{id} {
+      allow read, write: if isAdmin();
+    }
+  }
+}
