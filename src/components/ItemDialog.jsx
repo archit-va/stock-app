@@ -19,6 +19,8 @@ export default function ItemDialog({ gid, counts, onClose }) {
   const [rows, setRows] = useState([])
   const [custom, setCustom] = useState({})
   const [colour, setColour] = useState('')
+  const [all, setAll] = useState({ pur: '', mrp: '', rate: '', wp: '' })
+  const [touched, setTouched] = useState({})
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState(null)
   const inited = useRef(false)
@@ -34,10 +36,14 @@ export default function ItemDialog({ gid, counts, onClose }) {
     const es = [...cat.map].filter(([, e]) => e[4] === gid).sort((a, b) => sizeCmp(a[1][2], b[1][2]))
     const f = es[0]?.[1]
     setDesign({ name: f?.[0] ?? g.data?.itemName ?? '', brand: f?.[1] ?? g.data?.brand ?? '', style: f?.[3] ?? g.data?.style ?? '' })
-    setRows(es.map(([b, e]) => {
+    const rs = es.map(([b, e]) => {
       const p = prices.get(b) || []
       return { barcode: b, size: e[2], pur: p[0] ?? '', mrp: p[1] ?? '', rate: p[2] ?? '', wp: p[3] ?? '', locked: e[5] === 1 }
-    }))
+    })
+    setRows(rs)
+    const a = {}
+    ;['pur', 'mrp', 'rate', 'wp'].forEach((k) => { a[k] = rs.length && rs.every((r) => String(r[k]) === String(rs[0][k])) ? rs[0][k] : '' })
+    setAll(a)
     setCustom(g.data?.custom || {}); setColour(g.data?.colour || '')
   }, [prices, g.loaded]) // eslint-disable-line
 
@@ -53,7 +59,12 @@ export default function ItemDialog({ gid, counts, onClose }) {
   async function save() {
     setBusy('save'); setErr(null)
     try {
-      await saveItem({ gid, design, rows, custom, colour: colour.trim(), existing: cat.map, existingPrices: prices })
+      const out = rows.map((r) => {
+        const n = { ...r }
+        for (const k of Object.keys(touched)) if (touched[k] && String(all[k]).trim() !== '') n[k] = all[k]
+        return n
+      })
+      await saveItem({ gid, design, rows: out, custom, colour: colour.trim(), existing: cat.map, existingPrices: prices })
       await cat.reload()
       onClose()
     } catch (e) { setErr(e); setBusy('') }
@@ -97,7 +108,21 @@ export default function ItemDialog({ gid, counts, onClose }) {
               </div>
             </div>
 
-            <div className="overflow-x-auto mt-4">
+            <div className="mt-4 rounded-xl bg-slate-50 p-3">
+              <p className="text-sm font-medium mb-1">Prices for all {rows.length} size(s)</p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[['pur', 'Pur.P.'], ['mrp', 'MRP'], ['rate', 'Rate'], ['wp', 'WP']].map(([k, l]) => (
+                  <label key={k} className="text-sm">{l}
+                    <input className={inp} inputMode="decimal" value={all[k]} placeholder={rows.length > 1 && all[k] === '' ? 'sizes differ' : ''}
+                      onChange={(e) => { setAll({ ...all, [k]: e.target.value }); setTouched({ ...touched, [k]: true }) }} />
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs text-slate-500 mt-1">A value typed here is applied to every size. Leave a box empty to keep each size as it is.</p>
+            </div>
+            <details className="mt-3">
+              <summary className="text-sm cursor-pointer text-slate-700">Prices per size</summary>
+            <div className="overflow-x-auto mt-2">
               <table className="w-full text-sm">
                 <thead><tr className="text-left text-slate-500"><th className="p-1">Barcode</th><th className="p-1">Size</th><th className="p-1">Pur.P.</th><th className="p-1">MRP</th><th className="p-1">Rate</th><th className="p-1">WP</th>{counts && <th className="p-1">Counted</th>}</tr></thead>
                 <tbody>
@@ -115,6 +140,7 @@ export default function ItemDialog({ gid, counts, onClose }) {
                 </tbody>
               </table>
             </div>
+            </details>
           </>
         )}
         <Err e={err} />

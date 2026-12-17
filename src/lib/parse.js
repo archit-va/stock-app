@@ -2,7 +2,7 @@ import { cleanBarcode } from './keys.js'
 
 const hkey = (h) => String(h ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '')
 // Only these source columns are read; everything else in the billing export is ignored.
-const MAP = { barcode: 'barcode', itemname: 'name', brand: 'brand', size: 'size', style: 'style', purp: 'pur', mrp: 'mrp', rate: 'rate', wp: 'wp' }
+const MAP = { barcode: 'barcode', itemname: 'name', brand: 'brand', size: 'size', style: 'style', purp: 'pur', purchaseprice: 'pur', purchaserate: 'pur', mrp: 'mrp', rate: 'rate', wp: 'wp' }
 
 // Numbers are expanded without exponent so long barcodes never become 8.5E+09.
 export const barcodeText = (v) =>
@@ -40,5 +40,24 @@ export function parseSheetRows(aoa) {
     if (seen.has(r.barcode)) dups.push({ row: seen.get(r.barcode).row, barcode: r.barcode, reason: 'duplicate barcode, later row used' })
     seen.set(r.barcode, r)
   }
-  return { rows: [...seen.values()], skipped, dups }
+  const notFound = ['size', 'style', 'pur', 'mrp', 'rate', 'wp'].filter((f) => cols[f] === undefined)
+  return { rows: [...seen.values()], skipped, dups, notFound }
+}
+
+// Highest all-digit barcode, compared as numbers. Barcodes with letters are skipped.
+export function highestBarcode(barcodes) {
+  let best = null
+  for (const b of barcodes) {
+    if (!/^\d+$/.test(b)) continue
+    const v = BigInt(b)
+    if (best === null || v > best) best = v
+  }
+  return best === null ? null : best.toString()
+}
+export function countAbove(barcodes, high) {
+  if (high == null) return 0
+  const h = BigInt(high)
+  let n = 0
+  for (const b of barcodes) if (/^\d+$/.test(b) && BigInt(b) > h) n++
+  return n
 }

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { collection, doc, getDoc, limit, onSnapshot, orderBy, query } from 'firebase/firestore'
 import { db } from '../firebase'
 import { useCatalog } from '../catalog'
-import { parseSheetRows } from '../lib/parse'
+import { parseSheetRows, highestBarcode, countAbove } from '../lib/parse'
 import { planImport } from '../lib/diff'
 import { downloadCsv } from '../lib/xl'
 import { applyNewItems, applyPlan, publishRates } from '../catalogWrite'
@@ -32,6 +32,7 @@ export default function Import() {
   const [err, setErr] = useState(null)
   const [done, setDone] = useState('')
   const [logs, setLogs] = useState([])
+  const catHigh = useMemo(() => highestBarcode(cat.map.keys()), [cat.map])
   const parsed = useRef(null)
   const prices = useRef(new Map())
   const alias = useRef({})
@@ -82,7 +83,7 @@ export default function Import() {
 
   async function applyNew() {
     setErr(null); setBusy('Applying staff-added items…')
-    try { const n = await applyNewItems({ existing: cat.map }); await cat.reload(); setDone(`${n} staff-added item(s) moved into the catalog. Their prices stay empty until the next import.`) } catch (e) { setErr(e) }
+    try { const n = await applyNewItems({ existing: cat.map, existingPrices: await cat.loadPrices() }); await cat.reload(); setDone(`${n} staff-added item(s) moved into the catalog with the prices and details entered at the scan.`) } catch (e) { setErr(e) }
     setBusy('')
   }
 
@@ -107,9 +108,12 @@ export default function Import() {
       <Card>
         <h2 className="text-lg font-semibold">Import from Excel</h2>
         <p className="text-sm text-slate-600 mb-3">
-          Use your billing export (.xlsx). Only Barcode, Item Name, Brand, Size, Style, Pur.P., MRP, Rate and WP are read; other columns are ignored.
+          Use your billing export (.xlsx). Only Barcode, Item Name, Brand, Size, Style, Pur.P. (or Purchase Price), MRP, Rate and WP are read; other columns are ignored.
           A matching barcode is updated; blank cells never erase existing values. Items you edited by hand are locked and skipped unless you tick them.
           Nothing is written until you confirm.
+        </p>
+        <p className="text-sm rounded-lg bg-slate-50 p-2 mb-3">
+          Highest barcode in the catalog: <b className="font-mono">{catHigh || '–'}</b> · {cat.map.size} barcodes in total. Import from the next number onward.
         </p>
         <input type="file" accept=".xlsx,.xls,.csv" disabled={!!busy} onChange={(e) => { onFile(e.target.files[0]); e.target.value = '' }} />
         {busy && <p className="text-sm mt-2">{busy} {prog > 0 && `${Math.round(prog * 100)}%`}</p>}
@@ -121,7 +125,12 @@ export default function Import() {
       {plan && (
         <Card>
           <h3 className="font-semibold mb-2">Preview: {parsed.current.rows.length} rows read from {parsed.current.fileName}</h3>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+          <p className="text-sm mt-1">
+            Highest barcode in this file: <b className="font-mono">{highestBarcode(parsed.current.rows.map((r) => r.barcode)) || '–'}</b>
+            {' · '}{countAbove(parsed.current.rows.map((r) => r.barcode), catHigh)} row(s) above the catalog's highest.
+          </p>
+          {parsed.current.notFound.length > 0 && <p className="text-xs text-amber-700 mt-1">Columns not found in this file: {parsed.current.notFound.join(', ')}. Those values are left as they are.</p>}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center mt-2">
             {[['New', c.new], ['Changed', c.changed], ['Unchanged', c.unchanged], ['Locked (edited by hand)', c.locked],
               ['Regrouped', c.regrouped + c.regroupSkipped], ['Skipped rows', parsed.current.skipped.length], ['Duplicates', parsed.current.dups.length], ['New designs', plan.newGids.size]].map(([l, v]) => (
               <div key={l} className="rounded-lg bg-slate-50 p-2"><div className="text-xl font-semibold">{v}</div><div className="text-xs text-slate-600">{l}</div></div>

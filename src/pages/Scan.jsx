@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { addDoc, collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore'
+import { addDoc, collection, doc, getDoc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore'
 import { db } from '../firebase'
 import { useAuth } from '../auth'
 import { useCatalog } from '../catalog'
@@ -12,6 +12,8 @@ import { ColourDot } from '../components/ColourDot'
 import { audit } from '../audit'
 import CameraScan from '../components/CameraScan'
 import PhoneLink from '../components/PhoneLink'
+import { COLOUR_NAMES } from '../lib/colour'
+import { applyNewItems } from '../catalogWrite'
 import { Badge, btn, btn2, btnDanger, Card, inp } from '../ui'
 
 const tone = { notStarted: 'slate', inProgress: 'amber', done: 'green' }
@@ -131,6 +133,13 @@ function ScanView({ session, loc, onChangeLoc }) {
     return () => clearInterval(t)
   }, [camera, unknown])
 
+  // Newest-scanned first, so rows keep their place while + / − are pressed.
+  const order = useMemo(() => {
+    const seen = []
+    for (const sc of scans) if (sc.source === 'scan' && counts.has(sc.barcode) && !seen.includes(sc.barcode)) seen.push(sc.barcode)
+    for (const b of counts.keys()) if (!seen.includes(b)) seen.push(b)
+    return seen.map((b) => [b, counts.get(b)])
+  }, [scans, counts])
   const total = useMemo(() => [...counts.values()].reduce((a, b) => a + b, 0), [counts])
   const myScans = scans.filter((s) => s.uid === user.uid)
   const onErr = (e) => setToast(String(e.message || e))
@@ -181,8 +190,16 @@ function ScanView({ session, loc, onChangeLoc }) {
   async function quickAdd(f) {
     const item = { barcode: unknown, name: f.name.trim(), brand: f.brand.trim(), size: f.size.trim(), style: f.style.trim() }
     item.gid = makeGid(item.brand, item.style, item.name)
+    const extra = {}
+    const n = (v) => { const x = parseFloat(String(v).replace(/[₹,\s]/g, '')); return Number.isFinite(x) ? x : null }
+    if (n(f.rate) !== null) extra.rate = n(f.rate)
+    if (role === 'admin') ['pur', 'mrp', 'wp'].forEach((k) => { if (n(f[k]) !== null) extra[k] = n(f[k]) })
+    if (f.colour.trim()) extra.colour = f.colour.trim()
+    const cu = Object.fromEntries(Object.entries(f.custom).filter(([, v]) => String(v).trim() !== ''))
+    if (Object.keys(cu).length) extra.custom = cu
     try {
-      await setDoc(doc(db, 'newItems', unknown), { ...item, by: name, at: serverTimestamp() })
+      await setDoc(doc(db, 'newItems', unknown), { ...item, ...extra, by: name, at: serverTimestamp() })
+      if (role === 'admin') { await applyNewItems({ existing: cat.map, existingPrices: await cat.loadPrices() }); await cat.reload() }
     } catch (e) { return onErr(new Error('Could not add the item (it may already exist): ' + e.message)) }
     const code = unknown
     setUnknown(null)
@@ -299,7 +316,7 @@ function ScanView({ session, loc, onChangeLoc }) {
       ) : (
         <Card className="!p-3">
           <ul className="divide-y divide-slate-100">
-            {[...counts].sort((a, b) => b[1] - a[1]).map(([b, n]) => {
+            {[...order].map(([b, n]) => {
               const e = cat.lookup(b)
               return (
                 <li key={b} className="py-1.5 flex items-center gap-2 text-sm">
@@ -315,19 +332,23 @@ function ScanView({ session, loc, onChangeLoc }) {
         </Card>
       )}
 
-      {unknown && <UnknownDialog code={unknown} onSave={saveUnknown} onAdd={quickAdd} onClose={() => setUnknown(null)} />}
+      {unknown && <UnknownDialog role={role} code={unknown} onSave={saveUnknown} onAdd={quickAdd} onClose={() => setUnknown(null)} />}
       {camera && <CameraScan onCode={onCode} onClose={() => setCamera(false)} />}
     </div>
   )
 }
 
-function UnknownDialog({ code, onSave, onAdd, onClose }) {
-  const [f, setF] = useState({ name: '', brand: '', size: '', style: '' })
+function UnknownDialog({ role, code, onSave, onAdd, onClose }) {
+  const [f, setF] = useState({ name: '', brand: '', size: '', style: '', colour: '', rate: '', pur: '', mrp: '', wp: '', custom: {} })
   const [form, setForm] = useState(false)
+  const [fields, setFields] = useState([])
+  useEffect(() => { getDoc(doc(db, 'settings', 'customFields')).then((d) => setFields(d.data()?.fields || [])).catch(() => {}) }, [])
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const setC = (k, v) => setF({ ...f, custom: { ...f.custom, [k]: v } })
+  const ok = f.name.trim() && f.brand.trim() && f.size.trim()
   return (
-    <div className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center p-3">
-      <div className="bg-white rounded-2xl p-4 w-full max-w-md border-2 border-red-400">
+    <div className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center p-3 overflow-auto">
+      <div className="bg-white rounded-2xl p-4 w-full max-w-md border-2 border-red-400 max-h-full overflow-auto">
         <h3 className="font-semibold text-red-700">Unknown barcode</h3>
         <p className="font-mono text-sm mb-3">{code}</p>
         {!form ? (
@@ -337,12 +358,25 @@ function UnknownDialog({ code, onSave, onAdd, onClose }) {
             <button className={btn2} onClick={onClose}>Dismiss</button>
           </div>
         ) : (
-          <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); onAdd(f) }}>
+          <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (ok) onAdd(f) }}>
             <input className={inp} placeholder="Item name *" value={f.name} onChange={set('name')} autoFocus />
             <input className={inp} placeholder="Brand *" value={f.brand} onChange={set('brand')} />
-            <div className="flex gap-2"><input className={inp} placeholder="Size" value={f.size} onChange={set('size')} /><input className={inp} placeholder="Style" value={f.style} onChange={set('style')} /></div>
-            <div className="flex gap-2"><button className={btn} disabled={!f.name.trim() || !f.brand.trim()}>Add and count</button><button type="button" className={btn2} onClick={onClose}>Cancel</button></div>
-            <p className="text-xs text-slate-500">Prices are added later by an admin.</p>
+            <div className="flex gap-2"><input className={inp} placeholder="Size *" value={f.size} onChange={set('size')} /><input className={inp} placeholder="Style" value={f.style} onChange={set('style')} /></div>
+            <input className={inp} list="uk-colours" placeholder="Colour" value={f.colour} onChange={set('colour')} />
+            <datalist id="uk-colours">{COLOUR_NAMES.map((n) => <option key={n} value={n} />)}</datalist>
+            <div className="grid grid-cols-2 gap-2">
+              <input className={inp} inputMode="decimal" placeholder="Rate" value={f.rate} onChange={set('rate')} />
+              {role === 'admin' && <>
+                <input className={inp} inputMode="decimal" placeholder="Pur.P." value={f.pur} onChange={set('pur')} />
+                <input className={inp} inputMode="decimal" placeholder="MRP" value={f.mrp} onChange={set('mrp')} />
+                <input className={inp} inputMode="decimal" placeholder="WP" value={f.wp} onChange={set('wp')} />
+              </>}
+            </div>
+            {fields.map((c) => c.type === 'dropdown'
+              ? <select key={c.key} className={inp} value={f.custom[c.key] ?? ''} onChange={(e) => setC(c.key, e.target.value)}><option value="">{c.label}</option>{c.options.map((o) => <option key={o}>{o}</option>)}</select>
+              : <input key={c.key} className={inp} type={c.type === 'number' ? 'number' : 'text'} placeholder={c.label} value={f.custom[c.key] ?? ''} onChange={(e) => setC(c.key, e.target.value)} />)}
+            <div className="flex gap-2"><button className={btn} disabled={!ok}>Add and count</button><button type="button" className={btn2} onClick={onClose}>Cancel</button></div>
+            <p className="text-xs text-slate-500">{role === 'admin' ? 'Goes straight into the catalog.' : 'An admin applies it to the catalog from the Import page. Add the photo in the Photos tab.'} Name, brand and size are required.</p>
           </form>
         )}
       </div>

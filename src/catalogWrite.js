@@ -76,18 +76,33 @@ export async function applyPlan({ plan, existing, existingPrices, fileName, pars
   audit('import', `${fileName}: ${c.new} new, ${c.changed} changed, ${c.locked} locked`)
 }
 
-// Move staff quick-added items into the catalog (prices stay empty until the next import).
-export async function applyNewItems({ existing, onProgress }) {
+// Move quick-added items into the catalog, with the prices, colour and custom fields typed at the scan.
+export async function applyNewItems({ existing, existingPrices = new Map(), onProgress }) {
   const sn = await getDocs(collection(db, 'newItems'))
-  const cat = new Map(existing), tc = new Set()
+  const cat = new Map(existing), pr = new Map(existingPrices), tc = new Set(), tp = new Set(), tr = new Set()
+  const gids = new Map()
   let added = 0
   sn.forEach((d) => {
     const x = d.data()
-    if (!cat.has(d.id)) { cat.set(d.id, [x.name, x.brand, x.size || '', x.style || '', x.gid]); tc.add(chunkOf(d.id)); added++ }
+    if (cat.has(d.id)) return
+    cat.set(d.id, [x.name, x.brand, x.size || '', x.style || '', x.gid]); tc.add(chunkOf(d.id)); added++
+    const price = [num(x.pur), num(x.mrp), num(x.rate), num(x.wp)]
+    if (price.some((v) => v !== null)) { pr.set(d.id, price); tp.add(chunkOf(d.id)); if (price[2] !== null) tr.add(chunkOf(d.id)) }
+    if (x.colour || (x.custom && Object.keys(x.custom).length)) gids.set(x.gid, x)
   })
-  await commitOps(chunkOps(cat, tc, 'catalog'), null, CHUNK_SAVE)
+  // Design records: fill colour and custom fields only where the design has none yet.
+  for (const [gid, x] of gids) {
+    const gref = doc(db, 'groups', gid), gs = await getDoc(gref), old = gs.exists() ? gs.data() : null
+    const patch = {}
+    if (!old) Object.assign(patch, { brand: x.brand, style: x.style || '', itemName: x.name, needsPhoto: true })
+    if (x.colour && !old?.colour) { patch.colour = x.colour; patch.colourSrc = 'manual' }
+    const cu = { ...(x.custom || {}), ...(old?.custom || {}) }
+    if (Object.keys(cu).length) patch.custom = cu
+    if (Object.keys(patch).length) await setDoc(gref, patch, { merge: true })
+  }
+  await commitOps([...chunkOps(cat, tc, 'catalog'), ...chunkOps(pr, tp, 'catalogPrices'), ...chunkOps(ratesOf(pr), tr, 'catalogRates')], null, CHUNK_SAVE)
   await commitOps(sn.docs.map((d) => (b) => b.delete(d.ref)), onProgress, 400)
-  await bumpVersions(tc, new Set())
+  await bumpVersions(tc, tp, tr)
   audit('newItems.apply', `${added} items`)
   return added
 }

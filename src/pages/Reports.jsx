@@ -30,6 +30,29 @@ function MultiPick({ label, options, value, onChange }) {
   )
 }
 
+// Click a header to sort by it; click again to reverse. Numbers start high-to-low, text A-Z.
+function useSort(def) {
+  const [st, setSt] = useState(def)
+  const on = (key, text) => setSt((c) => (c.key === key ? { key, dir: -c.dir } : { key, dir: text ? 1 : -1 }))
+  const sort = (arr, get) => {
+    if (!st.key) return arr
+    const dir = st.dir
+    return [...arr].sort((a, b) => {
+      const x = get(a, st.key), y = get(b, st.key)
+      return (typeof x === 'string' || typeof y === 'string' ? String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' }) : (x - y)) * dir
+    })
+  }
+  return { st, on, sort }
+}
+function SortTh({ s, k, text, children, className = '' }) {
+  const act = s.st.key === k
+  return (
+    <th className={`${className} ${text ? '' : 'text-right'} cursor-pointer select-none hover:text-slate-900 ${act ? 'text-slate-900' : ''}`} onClick={() => s.on(k, text)}>
+      {children}{act ? (s.st.dir > 0 ? ' ▲' : ' ▼') : ''}
+    </th>
+  )
+}
+
 function Heat({ g, measure }) {
   const max = Math.max(1, ...g.cell.values())
   return (
@@ -121,6 +144,9 @@ export default function Reports() {
   const tot = useMemo(() => totals(rows), [rows])
   const groups = useMemo(() => groupBy(rows, dim, DIMS).sort((a, b) => b[measure] - a[measure]), [rows, dim, measure])
   const abc = useMemo(() => pareto(groupBy(rows, 'design'), prices.size ? 'cost' : 'pieces'), [rows, prices])
+  const ps = useSort({ key: '', dir: 1 })
+  const sortedGroups = ps.sort(groups, (g, k) => (k === 'label' ? g.label : g[k] ?? 0))
+  const cs = useSort({ key: '', dir: 1 })
   const pm = prices.size ? 'cost' : 'pieces'
 
   const brands = useMemo(() => [...new Set(allRows.map((r) => r.brand))].sort().map((v) => ({ value: v, label: v })), [allRows])
@@ -240,9 +266,9 @@ export default function Reports() {
           {view === 'table' && (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead><tr className="text-left text-slate-500"><th className="py-1">{DIMS[dim].label}</th><th className="text-right">Pieces</th><th className="text-right">Cost</th><th className="text-right">WP</th><th className="text-right">MRP</th><th className="text-right">Rate</th><th className="text-right">Share</th></tr></thead>
+                <thead><tr className="text-left text-slate-500"><SortTh s={ps} k="label" text className="py-1">{DIMS[dim].label}</SortTh><SortTh s={ps} k="pieces">Pieces</SortTh><SortTh s={ps} k="cost">Cost</SortTh><SortTh s={ps} k="wp">WP</SortTh><SortTh s={ps} k="mrp">MRP</SortTh><SortTh s={ps} k="rate">Rate</SortTh><SortTh s={ps} k={measure}>Share</SortTh></tr></thead>
                 <tbody>
-                  {groups.slice(0, 500).map((g) => (
+                  {sortedGroups.slice(0, 500).map((g) => (
                     <tr key={g.key} className="border-t border-slate-100"><td className="py-1">{dim === 'design' ? nameLink(g.key, g.label) : g.label}{g.unpriced > 0 && <span className="ml-1"><Badge tone="amber">{g.unpriced} unpriced</Badge></span>}</td>
                       <td className="text-right">{num(g.pieces)}</td><td className="text-right">{inr(g.cost)}</td><td className="text-right">{inr(g.wp)}</td><td className="text-right">{inr(g.mrp)}</td><td className="text-right">{inr(g.rate)}</td>
                       <td className="text-right">{tot[measure] ? Math.round(100 * g[measure] / tot[measure]) : 0}%</td></tr>
@@ -297,8 +323,8 @@ export default function Reports() {
             <select className={`${inp} max-w-[9rem]`} value={dimB} onChange={(e) => setDimB(e.target.value)}>{Object.entries(DIMS).map(([k, d]) => <option key={k} value={k}>By {d.label}</option>)}</select>
           </div>
           {!sidB ? <p className="text-sm text-slate-500">Pick a second session to see what changed, in pieces. (Filters are not applied here.)</p> : !countsB ? <p className="text-sm">Loading…</p> : (
-            <table className="w-full text-sm"><thead><tr className="text-left text-slate-500"><th>{DIMS[dimB].label}</th><th className="text-right">This</th><th className="text-right">Other</th><th className="text-right">Change</th></tr></thead>
-              <tbody>{cmp.slice(0, 300).map((x) => (
+            <table className="w-full text-sm"><thead><tr className="text-left text-slate-500"><SortTh s={cs} k="label" text>{DIMS[dimB].label}</SortTh><SortTh s={cs} k="a">This</SortTh><SortTh s={cs} k="b">Other</SortTh><SortTh s={cs} k="d">Change</SortTh></tr></thead>
+              <tbody>{cs.sort(cmp, (x, k) => x[k]).slice(0, 300).map((x) => (
                 <tr key={x.label} className="border-t border-slate-100"><td className="py-1">{x.label}</td><td className="text-right">{num(x.a)}</td><td className="text-right">{num(x.b)}</td><td className={`text-right font-medium ${x.d > 0 ? 'text-green-700' : x.d < 0 ? 'text-red-600' : ''}`}>{x.d > 0 ? '+' : ''}{num(x.d)}</td></tr>
               ))}</tbody></table>
           )}
