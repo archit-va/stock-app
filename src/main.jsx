@@ -1,6 +1,18 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import { registerSW } from 'virtual:pwa-register'
+
+// New versions install themselves: the app checks for an update every minute and when you come back to it,
+// then reloads once onto the new version.
+registerSW({
+  immediate: true,
+  onRegisteredSW(_url, reg) {
+    if (!reg) return
+    setInterval(() => reg.update().catch(() => {}), 60 * 1000)
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}) })
+  },
+})
 
 const root = createRoot(document.getElementById('root'))
 const need = ['VITE_FB_API_KEY', 'VITE_FB_AUTH_DOMAIN', 'VITE_FB_PROJECT_ID', 'VITE_FB_STORAGE_BUCKET', 'VITE_FB_MESSAGING_SENDER_ID', 'VITE_FB_APP_ID']
