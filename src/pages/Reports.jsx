@@ -67,6 +67,8 @@ export default function Reports() {
   const [dim, setDim] = useState('brand'), [measure, setMeasure] = useState('cost'), [view, setView] = useState('table')
   const [limitN, setLimitN] = useState(48)
   const [stats, setStats] = useState([])
+  const [details, setDetails] = useState(null)   // gid -> { colour, custom }, loaded on demand (about one read per design)
+  const [cfields, setCfields] = useState([])
   async function loadDetails() {
     setErr(null)
     try {
@@ -83,8 +85,6 @@ export default function Reports() {
   }, [details, cfields])
   const [noPhoto, setNoPhoto] = useState(null)
   const [openGid, setOpenGid] = useState('')
-  const [details, setDetails] = useState(null)   // gid -> { colour, custom }, loaded on demand (about one read per design)
-  const [cfields, setCfields] = useState([])
   const [sidB, setSidB] = useState(''), [countsB, setCountsB] = useState(null), [dimB, setDimB] = useState('design')
 
   useEffect(() => onSnapshot(query(collection(db, 'sessions'), orderBy('createdAt', 'desc')), (s) => {
