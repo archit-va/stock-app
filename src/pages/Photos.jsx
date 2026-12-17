@@ -34,13 +34,14 @@ export default function Photos() {
   const byGid = useMemo(() => barcodesByGid(cat.map), [cat.map])
 
   useEffect(() => { getDoc(doc(db, 'settings', 'customFields')).then((d) => setFields(d.data()?.fields || [])).catch(() => {}) }, [])
+  const [rateInfo, setRateInfo] = useState('Rates: loading…')
   useEffect(() => {   // staff read the Rate-only copy; admin also falls back to the full price list
     let on = true
     ;(async () => {
-      const m = new Map(await cat.loadRates())
+      const m = new Map(await cat.loadRates(true))
       if (role === 'admin') { for (const [b, p] of await cat.loadPrices()) if (typeof p[2] === 'number') m.set(b, p[2]) }
-      if (on) setRates(m)
-    })().catch(() => {})
+      if (on) { setRates(m); setRateInfo(`Rates loaded: ${m.size}${m.size ? '' : ' (none published yet)'}`) }
+    })().catch((e) => { if (on) setRateInfo(`Rates could not be read: ${e.code || ''} ${e.message || e}`) })
     return () => { on = false }
   }, [cat.map, role]) // eslint-disable-line
   useEffect(() => onSnapshot(collection(db, 'rateEdits'), (sn) => {
@@ -141,6 +142,7 @@ export default function Photos() {
         <span className="text-sm text-slate-500">{rows.length} design{rows.length === 1 ? '' : 's'}</span>
       </div>
       <p className="text-sm text-slate-600">New designs appear here when scanned. Check the details, add the photo, then press Save and next. One photo is shared by every size.</p>
+      <p className={`text-xs ${rateInfo.includes('not be read') || rateInfo.includes('none') ? 'text-red-600' : 'text-slate-400'}`}>{rateInfo}</p>
       <Err e={err} />
       {busy === 'rate' && <p className="text-sm text-amber-700">Saving the Rate… you can keep working.</p>}
       {failed.length > 0 && (

@@ -73,8 +73,8 @@ export function CatalogProvider({ children }) {
   }, [role])
 
   // Rate only (selling price): readable by staff too.
-  const loadRates = useCallback(async () => {
-    if (ratesRef.current) return ratesRef.current
+  const loadRates = useCallback(async (force) => {
+    if (ratesRef.current && !force) return ratesRef.current
     const vers = await getVers()
     ratesRef.current = await sync('catalogRates', 'rates', vers?.rv)
     return ratesRef.current
