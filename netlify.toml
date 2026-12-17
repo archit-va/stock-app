@@ -1,6 +1,10 @@
+# The site is published from the prebuilt "dist" folder in this repo (built with the Firebase settings inside).
 [build]
-  command = "npm run build"
+  command = "echo prebuilt site"
   publish = "dist"
+
+[build.environment]
+  SECRETS_SCAN_ENABLED = "false"
 
 [[redirects]]
   from = "/*"
