@@ -88,7 +88,7 @@ export default function Import() {
 
   async function publish() {
     setErr(null); setBusy('Publishing Rates…')
-    try { const p = await cat.loadPrices(); const n = await publishRates({ existingPrices: p }); await cat.reload(); setDone(`Rates published for staff: ${n} barcodes.`) } catch (e) { setErr(e) }
+    try { const n = await publishRates(); await cat.reload(); setDone(`Rates published for staff: ${n} barcodes. Catalog and price versions refreshed.`) } catch (e) { setErr(e) }
     setBusy('')
   }
 
@@ -175,7 +175,7 @@ export default function Import() {
 
       <Card>
         <h3 className="font-semibold">Rates for staff</h3>
-        <p className="text-sm text-slate-600 mb-2">Staff see only the Rate, never cost, MRP or WP. Press this once if staff see "not set" for items you imported earlier. New imports update it automatically.</p>
+        <p className="text-sm text-slate-600 mb-2">Staff see only the Rate, never cost, MRP or WP. Press this if staff see "not set" or an empty catalog. It also refreshes the catalog and price versions. New imports update it automatically.</p>
         <button className={btn2} disabled={!!busy} onClick={publish}>Publish Rates now</button>
       </Card>
 

@@ -37,7 +37,12 @@ const CHUNK_SAVE = 3
 async function bumpVersions(cTouched, pTouched, rTouched = new Set()) {
   const v = Date.now(), cv = {}, pv = {}, rv = {}
   cTouched.forEach((n) => { cv[n] = v }); pTouched.forEach((n) => { pv[n] = v }); rTouched.forEach((n) => { rv[n] = v })
-  await setDoc(doc(db, 'meta', 'catalogVersion'), { cv, pv, rv }, { merge: true })
+  // An empty map in a merge write would REPLACE (wipe) the stored one, so only send maps that have entries.
+  const patch = {}
+  if (cTouched.size) patch.cv = cv
+  if (pTouched.size) patch.pv = pv
+  if (rTouched.size) patch.rv = rv
+  if (Object.keys(patch).length) await setDoc(doc(db, 'meta', 'catalogVersion'), patch, { merge: true })
 }
 
 // Rate-only copy of the prices: staff may read these (never Pur.P., MRP or WP).
@@ -190,11 +195,15 @@ export async function applyRateEdits({ edits, existing, existingPrices }) {
   return n
 }
 
-// Writes the Rate-only copy for all barcodes so staff can see Rates (needed once for data imported before this feature).
-export async function publishRates({ existingPrices }) {
-  const rates = ratesOf(existingPrices), all = new Set(Array.from({ length: 40 }, (_, n) => n))
+// Publishes the Rate-only copy for staff AND repairs the version pointers of the catalog, prices and rates.
+// Reads the stored chunks directly (not through the version-based cache), so it works even if the pointers were lost.
+export async function publishRates() {
+  const ps = await getDocs(collection(db, 'catalogPrices'))
+  const prices = new Map()
+  ps.forEach((d) => { for (const [b, p] of Object.entries(d.data().m || {})) prices.set(b, p) })
+  const rates = ratesOf(prices), all = new Set(Array.from({ length: 40 }, (_, n) => n))
   await commitOps(chunkOps(rates, all, 'catalogRates'), null, CHUNK_SAVE)
-  await bumpVersions(new Set(), new Set(), all)
+  await bumpVersions(all, all, all)
   audit('rates.publish', `${rates.size} rates`)
   return rates.size
 }
