@@ -87,7 +87,7 @@ export default function Reports() {
   const [tab, setTab] = useState('overview')
   const [fLoc, setFLoc] = useState(new Set()), [fBrand, setFBrand] = useState(new Set()), [fSize, setFSize] = useState(new Set())
   const [text, setText] = useState('')
-  const [dim, setDim] = useState('brand'), [measure, setMeasure] = useState('cost'), [view, setView] = useState('table')
+  const [dim, setDim] = useState('brand'), [measure, setMeasure] = useState('cost'), [view, setView] = useState('table'), [shareBy, setShareBy] = useState('cost')
   const [limitN, setLimitN] = useState(48)
   const [stats, setStats] = useState([])
   const [details, setDetails] = useState(null)   // gid -> { colour, custom }, loaded on demand (about one read per design)
@@ -265,13 +265,16 @@ export default function Reports() {
           )}
           {view === 'table' && (
             <div className="overflow-x-auto">
+              <label className="text-sm print:hidden">Share by{' '}
+                <select className={`${inp} !w-auto inline-block`} value={shareBy} onChange={(e) => setShareBy(e.target.value)}><option value="cost">Cost</option><option value="pieces">Pieces</option></select>
+              </label>
               <table className="w-full text-sm">
-                <thead><tr className="text-left text-slate-500"><SortTh s={ps} k="label" text className="py-1">{DIMS[dim].label}</SortTh><SortTh s={ps} k="pieces">Pieces</SortTh><SortTh s={ps} k="cost">Cost</SortTh><SortTh s={ps} k="wp">WP</SortTh><SortTh s={ps} k="mrp">MRP</SortTh><SortTh s={ps} k="rate">Rate</SortTh><SortTh s={ps} k={measure}>Share</SortTh></tr></thead>
+                <thead><tr className="text-left text-slate-500"><SortTh s={ps} k="label" text className="py-1">{DIMS[dim].label}</SortTh><SortTh s={ps} k="pieces">Pieces</SortTh><SortTh s={ps} k="cost">Cost</SortTh><SortTh s={ps} k="wp">WP</SortTh><SortTh s={ps} k="mrp">MRP</SortTh><SortTh s={ps} k="rate">Rate</SortTh><SortTh s={ps} k={shareBy}>Share ({shareBy === 'cost' ? 'cost' : 'pcs'})</SortTh></tr></thead>
                 <tbody>
                   {sortedGroups.slice(0, 500).map((g) => (
                     <tr key={g.key} className="border-t border-slate-100"><td className="py-1">{dim === 'design' ? nameLink(g.key, g.label) : g.label}{g.unpriced > 0 && <span className="ml-1"><Badge tone="amber">{g.unpriced} unpriced</Badge></span>}</td>
                       <td className="text-right">{num(g.pieces)}</td><td className="text-right">{inr(g.cost)}</td><td className="text-right">{inr(g.wp)}</td><td className="text-right">{inr(g.mrp)}</td><td className="text-right">{inr(g.rate)}</td>
-                      <td className="text-right">{tot[measure] ? Math.round(100 * g[measure] / tot[measure]) : 0}%</td></tr>
+                      <td className="text-right">{tot[shareBy] ? Math.round(100 * g[shareBy] / tot[shareBy]) : 0}%</td></tr>
                   ))}
                 </tbody>
               </table>
