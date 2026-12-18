@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { addDoc, collection, doc, getDoc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore'
+import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore'
 import { db } from '../firebase'
 import { useAuth } from '../auth'
 import { useCatalog } from '../catalog'
@@ -183,10 +183,6 @@ function ScanView({ session, loc, onChangeLoc }) {
     if (n !== cur) add(barcode, n - cur, 'manual')
   }
 
-  async function saveUnknown() {
-    try { await addDoc(collection(db, 'sessions', sid, 'unknown'), { barcode: unknown, locationId: loc.id, uid: user.uid, name, at: serverTimestamp() }) } catch (e) { onErr(e) }
-    setUnknown(null)
-  }
   async function quickAdd(f) {
     const item = { barcode: unknown, name: f.name.trim(), brand: f.brand.trim(), size: f.size.trim(), style: f.style.trim() }
     item.gid = makeGid(item.brand, item.style, item.name)
@@ -332,13 +328,13 @@ function ScanView({ session, loc, onChangeLoc }) {
         </Card>
       )}
 
-      {unknown && <UnknownDialog role={role} code={unknown} onSave={saveUnknown} onAdd={quickAdd} onClose={() => setUnknown(null)} />}
+      {unknown && <UnknownDialog role={role} code={unknown} onAdd={quickAdd} onClose={() => setUnknown(null)} />}
       {camera && <CameraScan onCode={onCode} onClose={() => setCamera(false)} />}
     </div>
   )
 }
 
-function UnknownDialog({ role, code, onSave, onAdd, onClose }) {
+function UnknownDialog({ role, code, onAdd, onClose }) {
   const [f, setF] = useState({ name: '', brand: '', size: '', style: '', colour: '', rate: '', pur: '', mrp: '', wp: '', custom: {} })
   const [form, setForm] = useState(false)
   const [fields, setFields] = useState([])
@@ -354,7 +350,6 @@ function UnknownDialog({ role, code, onSave, onAdd, onClose }) {
         {!form ? (
           <div className="flex flex-col gap-2">
             <button className={btn} onClick={() => setForm(true)}>Add as new item and count it</button>
-            <button className={btn2} onClick={onSave}>Save to unknown list (not counted)</button>
             <button className={btn2} onClick={onClose}>Dismiss</button>
           </div>
         ) : (

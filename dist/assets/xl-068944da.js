@@ -1,0 +1,2 @@
+import{_ as c}from"./index-c347bb3a.js";async function r(a,s){const e=await c(()=>import("./xlsx-21dc13f5.js"),[]),n=e.utils.book_new();for(const[t,o]of Object.entries(s))e.utils.book_append_sheet(n,e.utils.aoa_to_sheet(o),t.slice(0,31));e.writeFile(n,a)}function l(a,s){const e=o=>`"${String(o??"").replace(/"/g,'""')}"`,n=new Blob([s.map(o=>o.map(e).join(",")).join(`
+`)],{type:"text/csv"}),t=document.createElement("a");t.href=URL.createObjectURL(n),t.download=a,t.click(),setTimeout(()=>URL.revokeObjectURL(t.href),1e3)}export{l as d,r as e};
