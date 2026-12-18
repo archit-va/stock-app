@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { collection, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, query, setDoc, where, writeBatch } from 'firebase/firestore'
+import { decodeImage, renderPixels } from '../../lib/image'
+import { detectColour } from '../../lib/colour'
 import { db } from '../../firebase'
 import { useCatalog } from '../../catalog'
 import { forgetGroup, uploadGroupPhoto } from '../../groups'
@@ -41,6 +43,36 @@ export default function Designs() {
     setCmap(new Map(sn.docs.map((d) => [d.id, d.data().colour])))
   })
 
+  // Re-reads the saved preview photo of every design whose colour was detected by the app and applies the current
+  // colour names. Colours that someone typed or changed by hand are never touched.
+  const redetect = guard(async () => {
+    if (!window.confirm('Re-detect the colour of every design whose colour was set by the app? Colours typed by hand are not changed.')) return
+    setBusy('redetect')
+    const sn = await getDocs(query(collection(db, 'groups'), where('colourSrc', '==', 'auto')))
+    const changes = []
+    let seen = 0
+    for (const d of sn.docs) {
+      const x = d.data()
+      if (!x.tiny) continue
+      seen++
+      try {
+        const blob = await (await fetch(x.tiny)).blob()
+        const img = await decodeImage(blob)
+        let c = ''
+        try { const px = renderPixels(img, 80); c = detectColour(px.data, px.w, px.h) } finally { img.cleanup() }
+        if (c && c !== x.colour) changes.push([d.ref, c])
+      } catch { /* skip a preview that cannot be read */ }
+    }
+    for (let i = 0; i < changes.length; i += 400) {
+      const b = writeBatch(db)
+      changes.slice(i, i + 400).forEach(([r, c]) => b.set(r, { colour: c }, { merge: true }))
+      await b.commit()
+    }
+    audit('colour.redetect', `${changes.length} of ${seen}`)
+    setBusy(''); setCmap(null)
+    window.alert(`${changes.length} of ${seen} design(s) got a new colour name.`)
+  })
+
   const photo = guard(async (gid, file) => {
     if (!file) return
     setBusy(gid); await uploadGroupPhoto(gid, file); audit('design.photo', gid); setBusy(''); setRev((r) => r + 1)
@@ -66,6 +98,7 @@ export default function Designs() {
       <p className="text-sm text-slate-600 mb-3">Replace a photo, fill custom fields, or merge duplicate designs (for example "EV" and "E V"). Showing the first 40 matches.</p>
       <input className={inp} placeholder="Search brand, item name or style…" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="flex flex-wrap gap-1.5 mt-2 items-center">
+        <button className={btn2} disabled={busy === 'redetect'} onClick={redetect}>{busy === 'redetect' ? 'Re-detecting…' : 'Re-detect colours'}</button>
         <button className={btn2} onClick={loadColours}>{cmap ? 'Refresh colours' : 'Filter by colour'}</button>
         {cmap && !colourCounts.length && <span className="text-sm text-slate-500">No colours found yet. They are detected when a photo is uploaded.</span>}
         {colourCounts.map(([c, n]) => (

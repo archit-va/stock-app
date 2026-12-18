@@ -62,7 +62,7 @@ export function classify(r, g, b) {
   if (h >= 8 && h < 22 && s >= 0.6 && v >= 0.5 && v < 0.78) return ['Rust', false]
   if (h >= 22 && h < 32 && s >= 0.6 && v >= 0.55 && v < 0.8) return ['Copper', false]
   if (h >= 330 && h < 345 && s >= 0.45 && v < 0.6) return ['Wine', false]
-  if (h >= 325 && h < 352 && s > 0.55 && v >= 0.7) return ['Rani pink', false]
+  if (h >= 325 && h < 345 && s > 0.55 && v >= 0.7) return ['Rani pink', false]
   if (h >= 255 && h < 290 && pastel) return ['Lavender', false]
   if (h >= 270 && h < 320 && s > 0.4 && v < 0.45) return ['Plum', false]
   if (h >= 280 && h < 330 && s >= 0.2 && s < 0.42 && v >= 0.45 && v < 0.75) return ['Mauve', false]
