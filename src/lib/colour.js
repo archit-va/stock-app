@@ -93,7 +93,5 @@ export function detectColour(rgba, w, h) {
   if (!n) return ''
   const ranked = Object.entries(count).sort((a, b) => b[1] - a[1])
   const [top, topN] = ranked[0]
-  const second = ranked[1]?.[1] || 0
-  if (topN / n < 0.6 && second / n >= 0.25) return 'Multicolour'
   return PASTELABLE.has(top) && (pastelCount[top] || 0) / topN > 0.5 ? `Pastel ${top.toLowerCase()}` : top
 }

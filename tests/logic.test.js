@@ -124,10 +124,10 @@ test('colour detection names', () => {
   assert.equal(t([130, 130, 130]), 'Grey')
   assert.equal(t([255, 245, 215]), 'Cream')
 })
-test('colour: mixed photo is Multicolour, dots drawn', () => {
+test('colour: mixed photo gives one colour (never Multicolour), dots drawn', () => {
   const a = solid([200, 30, 30]); // left half red, right half blue
   for (let y = 0; y < 10; y++) for (let x = 5; x < 10; x++) a.set([30, 80, 200, 255], (y * 10 + x) * 4)
-  assert.equal(detectColour(a, 10, 10), 'Multicolour')
+  assert.ok(['Red', 'Blue'].includes(detectColour(a, 10, 10)))
   assert.ok(dotStyle('Pastel pink').startsWith('#') && dotStyle('Multicolour').includes('conic') && dotStyle('') === '')
 })
 
