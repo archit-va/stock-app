@@ -73,7 +73,7 @@ export default function Photos() {
   const label = (r) => `${r.brand} · ${r.itemName}${r.style ? ' · ' + r.style : ''}`
   const reqField = fields.find((f) => REQUIRED_FIELD.test(f.label))
   const missing = (r, f = form) => [
-    !(r.imageUrl || r.tiny) && 'photo', !f.colour.trim() && 'colour',
+    !r.imageUrl && 'photo', !f.colour.trim() && 'colour',
     reqField && !String(f.custom[reqField.key] ?? '').trim() && reqField.label,
   ].filter(Boolean)
 
@@ -84,7 +84,7 @@ export default function Photos() {
     files.current[r.id] = file; labels.current[r.id] = label(r)
     setBusy('photo'); setErr(null); mark(r.id, 'up')
     try {
-      const { done } = await startGroupPhoto(r.id, file)
+      const { done } = await startGroupPhoto(r.id, file, { colourSrc: r.colourSrc })
       setBusy('')
       done.then(() => { mark(r.id); delete files.current[r.id] }).catch(() => mark(r.id, 'fail'))
     } catch (e) { setErr(e); setBusy(''); mark(r.id, 'fail') }
@@ -186,7 +186,9 @@ export default function Photos() {
                   <label className={`${img ? btn2 : btn} mt-2 block text-center cursor-pointer`}>{busy === 'photo' ? 'Preparing…' : img ? 'Retake' : 'Take photo'}
                     <input type="file" accept="image/*" capture="environment" className="hidden" disabled={!!busy} onChange={(e) => { pick(r, e.target.files[0]); e.target.value = '' }} />
                   </label>
-                  {up[r.id] === 'up' && <div className="text-xs text-amber-700 mt-1 text-center">Uploading…</div>}
+                  {!r.imageUrl && r.tiny && (up[r.id] === 'up'
+                    ? <div className="text-xs text-amber-700 mt-1 text-center">Saving photo…</div>
+                    : <div className="text-xs text-red-600 mt-1 text-center">Photo not saved. Tap Retake.</div>)}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold text-lg leading-tight">{r.itemName}</div>
@@ -215,9 +217,9 @@ export default function Photos() {
                   </label>
                 ))}
               </div>
-              {miss.length > 0 && <p className="text-sm text-red-600 mt-2">Still needed: {miss.join(', ')}.</p>}
+              {miss.length > 0 && <p className="text-sm text-red-600 mt-2">Still needed: {miss.map((m) => (m === 'photo' ? 'photo (saved)' : m)).join(', ')}.</p>}
               <div className="flex gap-2 mt-3">
-                <button className={btn} disabled={busy === 'save' || busy === 'photo'} onClick={saveNext}>{busy === 'save' ? 'Saving…' : 'Save and next'}</button>
+                <button className={btn} disabled={busy === 'save' || busy === 'photo' || up[r.id] === 'up'} onClick={saveNext}>{busy === 'save' ? 'Saving…' : up[r.id] === 'up' ? 'Saving photo…' : 'Save and next'}</button>
                 {rows.length > 1 && <button className={btn2} onClick={() => setActive((rows[rows.findIndex((x) => x.id === r.id) + 1] || rows[0]).id)}>Skip</button>}
               </div>
             </Card>

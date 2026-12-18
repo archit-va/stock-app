@@ -41,22 +41,23 @@ export const flagNeedsPhoto = (gid, { brand, style, name }, locName, exists) =>
 // Step 1 (fast, a second or two): shrink the photo, save a tiny preview + detected colour in the design record,
 // so the laptop shows it at once. Step 2 (`done`, in the background): upload the 800 px photo and 200 px thumbnail.
 // needsPhoto stays true until step 2 finishes, so a failed upload stays in the Photos list.
-export async function startGroupPhoto(gid, file) {
+export async function startGroupPhoto(gid, file, known) {
   const d = await decodeImage(file)
   let big, thumb, patch
   try {
     ;[big, thumb] = await Promise.all([renderBlob(d, 800, 0.8), renderBlob(d, 200, 0.7)])
     patch = { tiny: renderDataUrl(d, 80, 0.65) }
     try {
-      const old = await getDoc(doc(db, 'groups', gid))
-      if (old.data()?.colourSrc !== 'manual') {
+      // The Photos screen already knows the design's colour source, so it need not wait for the server.
+      const src = known ? known.colourSrc : (await getDoc(doc(db, 'groups', gid))).data()?.colourSrc
+      if (src !== 'manual') {
         const px = renderPixels(d, 96)
         const colour = detectColour(px.data, px.w, px.h)
         if (colour) Object.assign(patch, { colour, colourSrc: 'auto' })
       }
     } catch { /* colour is optional */ }
   } finally { d.cleanup() }
-  try { await setDoc(doc(db, 'groups', gid), patch, { merge: true }) } catch { /* preview is optional */ }
+  setDoc(doc(db, 'groups', gid), patch, { merge: true }).catch(() => { /* preview is optional */ })   // not awaited: the device shows it at once
   const r1 = ref(storage, `groupImages/${gid}.jpg`), r2 = ref(storage, `groupImages/${gid}_t.jpg`)
   const done = (async () => {
     await Promise.all([uploadBytes(r1, big, { contentType: 'image/jpeg' }), uploadBytes(r2, thumb, { contentType: 'image/jpeg' })])
