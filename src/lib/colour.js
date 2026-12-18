@@ -6,6 +6,9 @@ export const FAMILIES = {
   Teal: '#00796b', Turquoise: '#26c6da', Blue: '#1e66d0', Navy: '#1a2a5e', Purple: '#7b3fa8',
   Pink: '#f06292', Magenta: '#c2188b', Brown: '#7a4a2a', Beige: '#d9c3a0', Cream: '#fff3d1',
   White: '#ffffff', Grey: '#8a8f98', Silver: '#c4c8cf', Black: '#16181d', Multicolour: 'conic',
+  'Rani pink': '#e5287a', Wine: '#722f48', Rust: '#b7410e', Lavender: '#c9b6e8', Mauve: '#b784a7', Plum: '#5e2a63',
+  'Sky blue': '#87ceeb', 'Royal blue': '#2a4fd6', Aqua: '#00e5e5', Mint: '#a8e6cf', 'Bottle green': '#0b4d2e', Mehendi: '#7d8f2a',
+  Lemon: '#fff176', Khaki: '#b7ad6c', Copper: '#b87333', Charcoal: '#36454f', Ivory: '#fffff0', Tan: '#c8a06e',
 }
 // Colours that can get the "Pastel" prefix when they are light and soft.
 const PASTELABLE = new Set(['Red', 'Orange', 'Yellow', 'Green', 'Turquoise', 'Blue', 'Purple', 'Pink', 'Magenta'])
@@ -46,6 +49,8 @@ export function rgbToHsv(r, g, b) {
 export function classify(r, g, b) {
   const [h, s, v] = rgbToHsv(r, g, b)
   if (v < 0.18) return ['Black', false]
+  if (s < 0.1 && v > 0.88 && s >= 0.04 && h >= 30 && h < 65) return ['Ivory', false]
+  if (s < 0.4 && v < 0.4) return ['Charcoal', false]
   if (s < 0.1) return [v > 0.85 ? 'White' : v > 0.62 ? 'Silver' : 'Grey', false]
   // warm neutrals
   if (h >= 25 && h < 65 && s < 0.3 && v > 0.85) return ['Cream', false]
@@ -53,6 +58,22 @@ export function classify(r, g, b) {
   if (h >= 8 && h < 40 && s >= 0.2 && s < 0.45 && v > 0.85) return ['Peach', false]
   if (h >= 8 && h < 20 && s >= 0.45 && s <= 0.78 && v > 0.85) return ['Coral', false]
   const pastel = s <= 0.42 && v >= 0.75
+  if (h >= 20 && h < 45 && s >= 0.38 && s < 0.6 && v >= 0.6 && v < 0.85) return ['Tan', false]
+  if (h >= 8 && h < 22 && s >= 0.6 && v >= 0.5 && v < 0.78) return ['Rust', false]
+  if (h >= 22 && h < 32 && s >= 0.6 && v >= 0.55 && v < 0.8) return ['Copper', false]
+  if (h >= 330 && h < 345 && s >= 0.45 && v < 0.6) return ['Wine', false]
+  if (h >= 325 && h < 352 && s > 0.55 && v >= 0.7) return ['Rani pink', false]
+  if (h >= 255 && h < 290 && pastel) return ['Lavender', false]
+  if (h >= 270 && h < 320 && s > 0.4 && v < 0.45) return ['Plum', false]
+  if (h >= 280 && h < 330 && s >= 0.2 && s < 0.42 && v >= 0.45 && v < 0.75) return ['Mauve', false]
+  if (h >= 190 && h < 228 && pastel) return ['Sky blue', false]
+  if (h >= 220 && h < 252 && s >= 0.7 && v >= 0.4 && v < 0.85) return ['Royal blue', false]
+  if (h >= 175 && h < 195 && !pastel && v >= 0.8 && s >= 0.4) return ['Aqua', false]
+  if (h >= 130 && h < 170 && pastel) return ['Mint', false]
+  if (h >= 100 && h < 170 && v < 0.45) return ['Bottle green', false]
+  if (h >= 68 && h < 100 && s >= 0.5 && v >= 0.4 && v < 0.7) return ['Mehendi', false]
+  if (h >= 48 && h < 68 && pastel) return ['Lemon', false]
+  if (h >= 50 && h < 68 && s >= 0.25 && s < 0.55 && v >= 0.5 && v < 0.8) return ['Khaki', false]
   if (h >= 340 || h < 8) {
     if (pastel) return ['Pink', true]
     return [v < 0.5 ? 'Maroon' : 'Red', false]
