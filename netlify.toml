@@ -2,6 +2,8 @@
 [build]
   command = "echo prebuilt site"
   publish = "dist"
+  # Builds are skipped: the site now lives on Firebase Hosting, and Netlify builds cost credits.
+  ignore = "exit 0"
 
 [build.environment]
   SECRETS_SCAN_ENABLED = "false"

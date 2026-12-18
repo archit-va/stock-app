@@ -14,6 +14,23 @@ registerSW({
   },
 })
 
+// A crashing page shows the error and a Reload button instead of a white screen.
+class Boundary extends React.Component {
+  state = { err: null }
+  static getDerivedStateFromError(err) { return { err } }
+  render() {
+    if (!this.state.err) return this.props.children
+    return (
+      <div style={{ maxWidth: 560, margin: '40px auto', padding: 16, fontFamily: 'system-ui' }}>
+        <h1 style={{ fontSize: 20, fontWeight: 600 }}>Something went wrong</h1>
+        <p style={{ marginTop: 8 }}>Your counts are safe. Press Reload to continue. If this keeps happening, send the message below to the admin.</p>
+        <p style={{ marginTop: 8, color: '#b91c1c', fontSize: 13, wordBreak: 'break-word' }}>{String(this.state.err?.message || this.state.err)}</p>
+        <button style={{ marginTop: 12, padding: '8px 16px', borderRadius: 8, background: '#0f172a', color: '#fff' }} onClick={() => window.location.reload()}>Reload</button>
+      </div>
+    )
+  }
+}
+
 const root = createRoot(document.getElementById('root'))
 const need = ['VITE_FB_API_KEY', 'VITE_FB_AUTH_DOMAIN', 'VITE_FB_PROJECT_ID', 'VITE_FB_STORAGE_BUCKET', 'VITE_FB_MESSAGING_SENDER_ID', 'VITE_FB_APP_ID']
 const missing = need.filter((k) => !import.meta.env[k])
@@ -41,6 +58,6 @@ if (missing.length) {
   )
 } else {
   import('./App.jsx')
-    .then(({ default: App }) => root.render(<App />))
+    .then(({ default: App }) => root.render(<Boundary><App /></Boundary>))
     .catch((e) => root.render(<Problem><p style={{ color: '#b91c1c' }}>{String(e.message || e)}</p></Problem>))
 }
