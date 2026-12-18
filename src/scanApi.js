@@ -1,4 +1,4 @@
-import { collection, doc, getDocs, increment, query, serverTimestamp, where, writeBatch } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, increment, updateDoc, query, serverTimestamp, where, writeBatch } from 'firebase/firestore'
 import { db } from './firebase'
 
 const hourKey = () => new Date().toISOString().slice(0, 13)
@@ -12,8 +12,7 @@ export function writeScan({ sid, locId, barcode, qty, source, user, onErr }) {
     { barcode, locationId: locId, qty: increment(qty), u: serverTimestamp() }, { merge: true })
   b.set(doc(db, 'sessions', sid, 'stats', user.uid),
     { name: user.name, scans: increment(qty), last: serverTimestamp(), h: { [hourKey()]: increment(qty) } }, { merge: true })
-  b.commit().catch((e) => onErr?.(e))
-  return ref.id
+  return b.commit().catch((e) => onErr?.(e))
 }
 
 export function removeScan({ sid, scan, user, onErr }) {
@@ -22,7 +21,7 @@ export function removeScan({ sid, scan, user, onErr }) {
   b.set(doc(db, 'sessions', sid, 'counts', `${scan.locationId}__${scan.barcode}`),
     { qty: increment(-scan.qty), u: serverTimestamp() }, { merge: true })
   b.set(doc(db, 'sessions', sid, 'stats', user.uid), { scans: increment(-scan.qty) }, { merge: true })
-  b.commit().catch((e) => onErr?.(e))
+  return b.commit().catch((e) => onErr?.(e))
 }
 
 // Admin only. Scans are deleted; counts are zeroed (not deleted) so report delta-sync sees the change.
@@ -40,5 +39,23 @@ export async function clearLocation(sid, locId) {
     ops.slice(i, i + 450).forEach((o) => o(b))
     await b.commit()
   }
-  return sc.size
+  return { n: sc.size, barcodes: [...new Set(sc.docs.map((d) => d.data().barcode))] }
+}
+
+// A design with no photo that no longer has any counted piece in this session (any location) leaves the Photos list.
+// It comes back by itself when it is scanned again.
+export async function releasePhotoFlags({ sid, barcodes, map }) {
+  const gids = new Set(barcodes.map((b) => map.get(b)?.[4]).filter(Boolean))
+  for (const gid of gids) {
+    const gref = doc(db, 'groups', gid)
+    const g = await getDoc(gref)
+    if (!g.exists() || !g.data().needsPhoto || g.data().imageUrl) continue
+    const codes = [...map].filter(([, e]) => e[4] === gid).map(([b]) => b)
+    let total = 0
+    for (let i = 0; i < codes.length; i += 30) {
+      const sn = await getDocs(query(collection(db, 'sessions', sid, 'counts'), where('barcode', 'in', codes.slice(i, i + 30))))
+      sn.forEach((d) => { total += Math.max(0, d.data().qty || 0) })
+    }
+    if (total <= 0) await updateDoc(gref, { needsPhoto: false })
+  }
 }

@@ -4,7 +4,7 @@ import { db } from '../firebase'
 import { useAuth } from '../auth'
 import { useCatalog } from '../catalog'
 import { useLocations, useOpenSessions } from '../hooks'
-import { clearLocation, removeScan, writeScan } from '../scanApi'
+import { clearLocation, releasePhotoFlags, removeScan, writeScan } from '../scanApi'
 import { feedback } from '../lib/feedback'
 import { cleanBarcode, makeGid } from '../lib/keys'
 import { flagNeedsPhoto, useGroupLive } from '../groups'
@@ -144,7 +144,12 @@ function ScanView({ session, loc, onChangeLoc }) {
   const myScans = scans.filter((s) => s.uid === user.uid)
   const onErr = (e) => setToast(String(e.message || e))
 
-  const add = (barcode, qty, source) => writeScan({ sid, locId: loc.id, barcode, qty, source, user: me, onErr })
+  const release = (barcodes) => releasePhotoFlags({ sid, barcodes, map: cat.map }).catch(() => {})
+  const add = (barcode, qty, source) => {
+    const p = writeScan({ sid, locId: loc.id, barcode, qty, source, user: me, onErr })
+    if (qty < 0) p.then(() => release([barcode]))
+    return p
+  }
 
   function onCode(raw) {
     const code = cleanBarcode(raw)
@@ -169,10 +174,10 @@ function ScanView({ session, loc, onChangeLoc }) {
     }
   }
 
-  const undoLast = () => { if (myScans[0]) removeScan({ sid, scan: myScans[0], user: me, onErr }); setCard(null) }
+  const undoLast = () => { const sc = myScans[0]; if (sc) removeScan({ sid, scan: sc, user: me, onErr }).then(() => release([sc.barcode])); setCard(null) }
   const delScan = (s) => {
     if (!window.confirm('Delete this scan?')) return
-    removeScan({ sid, scan: s, user: me, onErr })
+    removeScan({ sid, scan: s, user: me, onErr }).then(() => release([s.barcode]))
     audit('scan.delete', `${s.barcode} x${s.qty} at ${loc.name} (scanned by ${s.name})`)
   }
   const setExact = (barcode, cur) => {
@@ -211,7 +216,7 @@ function ScanView({ session, loc, onChangeLoc }) {
   }
   async function clearHere() {
     if (!window.confirm(`Delete ALL counts at ${loc.name} in this session and start again?`)) return
-    try { const n = await clearLocation(sid, loc.id); audit('location.clear', `${loc.name}: ${n} scans removed`); setExisting(0); setCard(null) } catch (e) { onErr(e) }
+    try { const { n, barcodes } = await clearLocation(sid, loc.id); release(barcodes); audit('location.clear', `${loc.name}: ${n} scans removed`); setExisting(0); setCard(null) } catch (e) { onErr(e) }
   }
 
   const searchRes = useMemo(() => (q.trim().length >= 2 ? cat.search(q) : []), [q, cat])
