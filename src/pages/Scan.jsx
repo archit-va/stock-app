@@ -4,7 +4,7 @@ import { db } from '../firebase'
 import { useAuth } from '../auth'
 import { useCatalog } from '../catalog'
 import { useLocations, useOpenSessions } from '../hooks'
-import { clearLocation, releasePhotoFlags, removeScan, writeScan } from '../scanApi'
+import { clearLocation, releasePhotoFlags, removeScan, removeScansBefore, writeScan } from '../scanApi'
 import { feedback } from '../lib/feedback'
 import { cleanBarcode, makeGid } from '../lib/keys'
 import { flagNeedsPhoto, useGroupLive } from '../groups'
@@ -181,6 +181,15 @@ function ScanView({ session, loc, onChangeLoc }) {
     removeScan({ sid, scan: s, user: me, onErr }).then(() => release([s.barcode]))
     audit('scan.delete', `${s.barcode} x${s.qty} at ${loc.name} (scanned by ${s.name})`)
   }
+  async function delBefore(s) {
+    const when = timeOf(s.at)
+    if (!window.confirm(`Delete ALL scans at ${loc.name} made BEFORE this one (${when})? This scan and everything after it stay. Download a backup first if you are unsure.`)) return
+    try {
+      const { n, pieces, barcodes } = await removeScansBefore({ sid, locId: loc.id, scan: s })
+      release(barcodes); audit('scan.deleteBefore', `${loc.name}: ${n} scans (${pieces} pieces) before ${s.barcode} at ${when}`)
+      window.alert(`${n} scans (${pieces} pieces) removed.`)
+    } catch (e) { onErr(e) }
+  }
   // The tag of the piece in hand is missing, so another size was scanned: move one piece to the real size.
   const sizeOptions = useMemo(() => {
     if (!sizePick) return []
@@ -331,6 +340,7 @@ function ScanView({ session, loc, onChangeLoc }) {
                   <span className="text-xs text-slate-500 hidden sm:inline">{s.name}</span>
                   {s.pending && <span className="text-xs text-amber-600">syncing</span>}
                   {(s.uid === user.uid || role === 'admin') && <button className="text-red-600 text-xs underline" onClick={() => delScan(s)}>delete</button>}
+                  {role === 'admin' && !s.pending && <button className="text-red-600 text-xs underline" onClick={() => delBefore(s)}>delete all before</button>}
                 </li>
               )
             })}
