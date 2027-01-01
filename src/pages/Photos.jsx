@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
 import { db } from '../firebase'
 import { useCatalog } from '../catalog'
-import { startGroupPhoto } from '../groups'
+import { startGroupPhoto, useGroupLive } from '../groups'
 import { ColourDot } from '../components/ColourDot'
 import ItemDialog from '../components/ItemDialog'
 import { useAuth } from '../auth'
@@ -11,6 +11,26 @@ import { COLOUR_NAMES } from '../lib/colour'
 import { barcodesByGid, inr, rangeText, rateRange } from '../lib/rates'
 import { audit } from '../audit'
 import { Badge, btn, btn2, Card, Err, inp } from '../ui'
+
+// One line, replaced by every new scan (any device): does the last scanned design need a photo?
+function LastScan({ cat }) {
+  const sid = localStorage.getItem('sid') || ''
+  const [last, setLast] = useState(null)
+  useEffect(() => {
+    if (!sid) return
+    return onSnapshot(query(collection(db, 'sessions', sid, 'scans'), orderBy('at', 'desc'), limit(5)),
+      (sn) => setLast(sn.docs.map((d) => d.data()).find((x) => x.qty > 0 && cat.map.get(x.barcode)) || null), () => {})
+  }, [sid, cat.map])
+  const row = last && cat.map.get(last.barcode)
+  const g = useGroupLive(row?.[4])
+  if (!row || !g.loaded) return null
+  const has = !!g.data?.imageUrl
+  return (
+    <div className={`rounded-lg px-3 py-2 text-sm border ${has ? 'bg-green-50 border-green-300 text-green-800' : 'bg-amber-50 border-amber-300 text-amber-800'}`}>
+      Last scanned: <b>{row[0]}</b>{row[1] ? ` · ${row[1]}` : ''} — {has ? 'photo already added ✓' : 'needs a photo ↓'}
+    </div>
+  )
+}
 
 const REQUIRED_FIELD = /fabric/i   // custom field that must be filled before "Save and next"
 
@@ -143,6 +163,7 @@ export default function Photos() {
       </div>
       <p className="text-sm text-slate-600">New designs appear here when scanned. Check the details, add the photo, then press Save and next. One photo is shared by every size.</p>
       <p className={`text-xs ${rateInfo.includes('not be read') || rateInfo.includes('none') ? 'text-red-600' : 'text-slate-400'}`}>{rateInfo}</p>
+      <LastScan cat={cat} />
       <Err e={err} />
       {busy === 'rate' && <p className="text-sm text-amber-700">Saving the Rate… you can keep working.</p>}
       {failed.length > 0 && (
