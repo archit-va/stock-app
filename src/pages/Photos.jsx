@@ -6,6 +6,7 @@ import { startGroupPhoto, useGroupLive } from '../groups'
 import { ColourDot } from '../components/ColourDot'
 import ItemDialog from '../components/ItemDialog'
 import { useAuth } from '../auth'
+import { useLocations } from '../hooks'
 import { applyRateEdits } from '../catalogWrite'
 import { COLOUR_NAMES } from '../lib/colour'
 import { barcodesByGid, inr, rangeText, rateRange } from '../lib/rates'
@@ -49,6 +50,9 @@ export default function Photos() {
   const [form, setForm] = useState({ colour: '', custom: {}, rate: '' })
   const [tried, setTried] = useState(false)
   const [dlg, setDlg] = useState('')
+  const locs = useLocations()
+  const myLoc = locs.list.find((l) => l.id === localStorage.getItem('loc'))?.name || ''
+  const [allLocs, setAllLocs] = useState(false)
   const [up, setUp] = useState({})   // gid -> 'up' | 'fail'
   const files = useRef({}), labels = useRef({}), touched = useRef({})
   const byGid = useMemo(() => barcodesByGid(cat.map), [cat.map])
@@ -75,7 +79,8 @@ export default function Photos() {
     return onSnapshot(q, (sn) => setRows(sn.docs.map((d) => ({ id: d.id, ...d.data() }))), setErr)
   }, [mode])
 
-  const cur = rows.find((r) => r.id === active) || rows[0]
+  const shown = useMemo(() => (mode === 'flagged' && myLoc && !allLocs ? rows.filter((r) => r.lastLoc === myLoc) : rows), [rows, mode, myLoc, allLocs])
+  const cur = shown.find((r) => r.id === active) || shown[0]
   const curId = cur?.id
   useEffect(() => {   // a new design is opened: load its values into the form
     touched.current = {}
@@ -134,8 +139,8 @@ export default function Photos() {
       const patch = { custom: form.custom, checked: true, needsPhoto: false }
       const col = form.colour.trim()
       if (col !== (r.colour || '')) { patch.colour = col; patch.colourSrc = 'manual' }
-      const i = rows.findIndex((x) => x.id === r.id)
-      const next = (rows[i + 1] || rows[i - 1])?.id || ''
+      const i = shown.findIndex((x) => x.id === r.id)
+      const next = (shown[i + 1] || shown[i - 1])?.id || ''
       await setDoc(doc(db, 'groups', r.id), patch, { merge: true })
       setActive(next)
       audit('design.check', r.id)
@@ -159,7 +164,8 @@ export default function Photos() {
         {[['flagged', 'To check'], ['all', 'No photo yet']].map(([k, l]) => (
           <button key={k} onClick={() => { setMode(k); setActive('') }} className={`px-3 py-1.5 rounded-full text-sm ${mode === k ? 'bg-slate-900 text-white' : 'bg-white border border-slate-300'}`}>{l}</button>
         ))}
-        <span className="text-sm text-slate-500">{rows.length} design{rows.length === 1 ? '' : 's'}</span>
+        <span className="text-sm text-slate-500">{shown.length} design{shown.length === 1 ? '' : 's'}{mode === 'flagged' && myLoc && !allLocs ? ` at ${myLoc}` : ''}</span>
+        {mode === 'flagged' && myLoc && <button onClick={() => setAllLocs((v) => !v)} className="text-sm underline text-slate-600">{allLocs ? `Only ${myLoc}` : 'Show all locations'}</button>}
       </div>
       <p className="text-sm text-slate-600">New designs appear here when scanned. Check the details, add the photo, then press Save and next. One photo is shared by every size.</p>
       <p className={`text-xs ${rateInfo.includes('not be read') || rateInfo.includes('none') ? 'text-red-600' : 'text-slate-400'}`}>{rateInfo}</p>
@@ -177,7 +183,7 @@ export default function Photos() {
       )}
 
       <ul className="space-y-2">
-        {rows.map((r) => {
+        {shown.map((r) => {
           const sizes = [...new Set(cat.sizesOf(r.id))]
           const isCur = r.id === curId
           const rr = rangeText(rateRange(byGid.get(r.id), rates))
@@ -241,12 +247,12 @@ export default function Photos() {
               {miss.length > 0 && <p className="text-sm text-red-600 mt-2">Still needed: {miss.map((m) => (m === 'photo' ? 'photo (saved)' : m)).join(', ')}.</p>}
               <div className="flex gap-2 mt-3">
                 <button className={btn} disabled={busy === 'save' || busy === 'photo' || up[r.id] === 'up'} onClick={saveNext}>{busy === 'save' ? 'Saving…' : up[r.id] === 'up' ? 'Saving photo…' : 'Save and next'}</button>
-                {rows.length > 1 && <button className={btn2} onClick={() => setActive((rows[rows.findIndex((x) => x.id === r.id) + 1] || rows[0]).id)}>Skip</button>}
+                {shown.length > 1 && <button className={btn2} onClick={() => setActive((shown[shown.findIndex((x) => x.id === r.id) + 1] || shown[0]).id)}>Skip</button>}
               </div>
             </Card>
           )
         })}
-        {!rows.length && <p className="text-sm text-slate-500">Nothing waiting. 🎉 New designs will appear here when they are scanned.</p>}
+        {!shown.length && <p className="text-sm text-slate-500">Nothing waiting. 🎉 New designs will appear here when they are scanned.</p>}
       </ul>
       {dlg && <ItemDialog gid={dlg} onClose={() => setDlg('')} />}
     </div>

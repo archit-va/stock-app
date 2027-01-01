@@ -113,6 +113,7 @@ const solid = (rgb, w = 10, h = 10) => { const a = new Uint8ClampedArray(w * h *
 test('colour detection names', () => {
   const t = (rgb) => detectColour(solid(rgb), 10, 10)
   assert.equal(t([200, 30, 30]), 'Red')
+  assert.equal(t([240, 110, 140]), 'Pink')
   assert.equal(t([120, 20, 40]), 'Maroon')
   assert.equal(t([248, 187, 208]), 'Pastel pink')
   assert.equal(t([30, 110, 200]), 'Blue')

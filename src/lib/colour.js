@@ -76,6 +76,7 @@ export function classify(r, g, b) {
   if (h >= 50 && h < 68 && s >= 0.25 && s < 0.55 && v >= 0.5 && v < 0.8) return ['Khaki', false]
   if (h >= 340 || h < 8) {
     if (pastel) return ['Pink', true]
+    if (s < 0.65 && v >= 0.75) return ['Pink', false]
     return [v < 0.5 ? 'Maroon' : 'Red', false]
   }
   if (h < 20) return [v < 0.55 ? 'Brown' : 'Red', false]
