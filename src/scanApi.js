@@ -4,10 +4,10 @@ import { db } from './firebase'
 const hourKey = () => new Date().toISOString().slice(0, 13)
 
 // Fire-and-forget: with offline persistence the write is queued and syncs later, so never await the server.
-export function writeScan({ sid, locId, barcode, qty, source, user, onErr }) {
+export function writeScan({ sid, locId, barcode, qty, source, user, onErr, tag }) {
   const b = writeBatch(db)
   const ref = doc(collection(db, 'sessions', sid, 'scans'))
-  b.set(ref, { barcode, locationId: locId, qty, source, uid: user.uid, name: user.name, at: serverTimestamp() })
+  b.set(ref, { barcode, locationId: locId, qty, source, uid: user.uid, name: user.name, at: serverTimestamp(), ...(tag ? { tag } : {}) })
   b.set(doc(db, 'sessions', sid, 'counts', `${locId}__${barcode}`),
     { barcode, locationId: locId, qty: increment(qty), u: serverTimestamp() }, { merge: true })
   b.set(doc(db, 'sessions', sid, 'stats', user.uid),

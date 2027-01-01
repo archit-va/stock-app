@@ -92,6 +92,7 @@ function ScanView({ session, loc, onChangeLoc }) {
   const [tab, setTab] = useState('live')
   const [mine, setMine] = useState(false)
   const [card, setCard] = useState(null)
+  const [sizePick, setSizePick] = useState(null)   // barcode whose piece is really another size
   const [unknown, setUnknown] = useState(null)
   const [toast, setToast] = useState('')
   const [camera, setCamera] = useState(false)
@@ -180,6 +181,26 @@ function ScanView({ session, loc, onChangeLoc }) {
     removeScan({ sid, scan: s, user: me, onErr }).then(() => release([s.barcode]))
     audit('scan.delete', `${s.barcode} x${s.qty} at ${loc.name} (scanned by ${s.name})`)
   }
+  // The tag of the piece in hand is missing, so another size was scanned: move one piece to the real size.
+  const sizeOptions = useMemo(() => {
+    if (!sizePick) return []
+    const gid = cat.lookup(sizePick)?.[4]
+    const out = []
+    const seen = new Set()
+    for (const m of [cat.map, cat.news]) for (const [b, e] of m) if (e[4] === gid && !seen.has(b)) { seen.add(b); out.push([b, e[2] || '–', counts.get(b) || 0]) }
+    return out.sort((a, b) => String(a[1]).localeCompare(String(b[1]), undefined, { numeric: true }))
+  }, [sizePick, cat.map, cat.news, counts])
+  const moveSize = (toBarcode) => {
+    const from = sizePick
+    if (!from || !toBarcode || toBarcode === from) return setSizePick(null)
+    const sc = myScans.find((s) => s.barcode === from && s.locationId === loc.id && s.qty > 0 && !s.tag)
+    if (sc) removeScan({ sid, scan: sc, user: me, onErr }); else writeScan({ sid, locId: loc.id, barcode: from, qty: -1, source: 'manual', user: me, onErr })
+    writeScan({ sid, locId: loc.id, barcode: toBarcode, qty: 1, source: sc ? 'scan' : 'manual', user: me, onErr, tag: from })
+    audit('scan.size', `${cat.lookup(from)?.[0]}: ${cat.lookup(from)?.[2]} -> ${cat.lookup(toBarcode)?.[2]} at ${loc.name}`)
+    if (card?.code === from) setCard({ code: toBarcode, entry: cat.lookup(toBarcode), dup: false, at: Date.now(), tagSize: cat.lookup(from)?.[2] })
+    setSizePick(null)
+    setTimeout(() => release([from]), 1500)
+  }
   const setExact = (barcode, cur) => {
     const v = window.prompt(`Exact quantity of this item at ${loc.name}`, String(cur))
     if (v === null) return
@@ -262,12 +283,13 @@ function ScanView({ session, loc, onChangeLoc }) {
             : <div className="w-24 h-24 rounded-lg bg-white text-slate-400 text-xs flex items-center justify-center shrink-0">no photo</div>}
           <div className="min-w-0 flex-1">
             <div className="text-lg font-semibold leading-tight">{card.entry[0]}</div>
-            <div className="text-sm text-slate-700">{card.entry[1]}{card.entry[3] ? ` · ${card.entry[3]}` : ''}{card.entry[2] ? ` · Size ${card.entry[2]}` : ''} <ColourDot label={g.data?.colour} /></div>
+            <div className="text-sm text-slate-700">{card.entry[1]}{card.entry[3] ? ` · ${card.entry[3]}` : ''}{card.entry[2] ? ` · Size ${card.entry[2]}` : ''} {card.tagSize && <span className="text-amber-700">(tag said {card.tagSize})</span>} <ColourDot label={g.data?.colour} /></div>
             <div className="text-sm mt-1">At {loc.name}: <b className="text-xl">{counts.get(card.code) || 0}</b></div>
             <div className="flex flex-wrap gap-1 mt-1 items-center">
               {card.dup && <Badge tone="amber">Possible double scan</Badge>}
               {photoPending && <Badge tone="amber">Photo pending</Badge>}
               <button className={`${card.dup ? btn : btn2} !py-1`} onClick={undoLast}>Undo</button>
+              <button className={`${btn2} !py-1`} onClick={() => setSizePick(card.code)}>Change size</button>
             </div>
           </div>
         </Card>
@@ -303,7 +325,7 @@ function ScanView({ session, loc, onChangeLoc }) {
               return (
                 <li key={s.id} className="py-1.5 flex items-center gap-2 text-sm">
                   <span className="text-xs text-slate-500 w-16 shrink-0">{timeOf(s.at)}</span>
-                  <span className="min-w-0 flex-1 truncate">{e ? `${e[0]} · ${e[1]}${e[2] ? ' · ' + e[2] : ''}` : s.barcode}</span>
+                  <span className="min-w-0 flex-1 truncate">{e ? `${e[0]} · ${e[1]}${e[2] ? ' · ' + e[2] : ''}` : s.barcode}{s.tag && cat.lookup(s.tag)?.[2] ? ` (tag ${cat.lookup(s.tag)[2]})` : ''}</span>
                   <span className={`font-semibold ${s.qty < 0 ? 'text-red-600' : ''}`}>{s.qty > 0 ? '+' : ''}{s.qty}</span>
                   <span className="text-xs text-slate-500 hidden sm:inline">{s.name}</span>
                   {s.pending && <span className="text-xs text-amber-600">syncing</span>}
@@ -322,6 +344,7 @@ function ScanView({ session, loc, onChangeLoc }) {
               return (
                 <li key={b} className="py-1.5 flex items-center gap-2 text-sm">
                   <span className="min-w-0 flex-1 truncate">{e ? `${e[0]} · ${e[1]}${e[2] ? ' · ' + e[2] : ''}` : b}</span>
+                  <button className={btn2} onClick={() => setSizePick(b)}>Size</button>
                   <button className={btn2} onClick={() => add(b, -1, 'manual')}>−</button>
                   <button className="min-w-10 font-semibold underline" onClick={() => setExact(b, n)}>{n}</button>
                   <button className={btn2} onClick={() => add(b, 1, 'manual')}>+</button>
@@ -333,6 +356,7 @@ function ScanView({ session, loc, onChangeLoc }) {
         </Card>
       )}
 
+      {sizePick && <SizeDialog entry={cat.lookup(sizePick)} from={sizePick} options={sizeOptions} onMove={moveSize} onClose={() => setSizePick(null)} />}
       {unknown && <UnknownDialog role={role} code={unknown} onAdd={quickAdd} onClose={() => setUnknown(null)} />}
       {camera && <CameraScan onCode={onCode} onClose={() => setCamera(false)} />}
     </div>
@@ -379,6 +403,31 @@ function UnknownDialog({ role, code, onAdd, onClose }) {
             <p className="text-xs text-slate-500">{role === 'admin' ? 'Goes straight into the catalog.' : 'An admin applies it to the catalog from the Import page. Add the photo in the Photos tab.'} Name, brand and size are required.</p>
           </form>
         )}
+      </div>
+    </div>
+  )
+}
+
+function SizeDialog({ entry, from, options, onMove, onClose }) {
+  const [to, setTo] = useState('')
+  const here = options.find((o) => o[0] === from)
+  return (
+    <div className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center p-3">
+      <div className="bg-white rounded-2xl p-4 w-full max-w-md">
+        <h3 className="font-semibold">Which size is this piece?</h3>
+        <p className="text-sm text-slate-600 mb-3">{entry?.[0]} · {entry?.[1]}. Tag scanned: <b>{here?.[1] || '–'}</b>. Pick the real size.</p>
+        <div className="grid grid-cols-2 gap-2">
+          {options.map(([b, size, n]) => (
+            <button key={b} disabled={b === from} onClick={() => setTo(b)}
+              className={`rounded-lg border px-3 py-2 text-left flex justify-between items-center ${b === from ? 'bg-slate-100 text-slate-400' : to === b ? 'border-2 border-blue-600' : 'border-slate-300'}`}>
+              <span className="font-medium">{size}</span><span className="text-xs text-slate-500">{b === from ? 'scanned' : `${n} counted`}</span>
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-2 mt-3">
+          <button className={btn2} onClick={onClose}>Cancel</button>
+          <button className={btn} disabled={!to} onClick={() => onMove(to)}>{to ? `Move 1 piece to ${options.find((o) => o[0] === to)?.[1]}` : 'Pick a size'}</button>
+        </div>
       </div>
     </div>
   )
