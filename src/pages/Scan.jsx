@@ -287,7 +287,8 @@ function ScanView({ session, loc, onChangeLoc }) {
             <div className="text-sm mt-1">At {loc.name}: <b className="text-xl">{counts.get(card.code) || 0}</b></div>
             <div className="flex flex-wrap gap-1 mt-1 items-center">
               {card.dup && <Badge tone="amber">Possible double scan</Badge>}
-              {photoPending && <Badge tone="amber">Photo pending</Badge>}
+              {photoPending && <Badge tone="amber">Photo pending · Design {card.entry[0]}</Badge>}
+              {card && g.loaded && g.data?.imageUrl && <Badge tone="green">Photo added ✓ · Design {card.entry[0]}</Badge>}
               <button className={`${card.dup ? btn : btn2} !py-1`} onClick={undoLast}>Undo</button>
               <button className={`${btn2} !py-1`} onClick={() => setSizePick(card.code)}>Change size</button>
             </div>
