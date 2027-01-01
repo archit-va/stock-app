@@ -111,10 +111,11 @@ function ScanView({ session, loc, onChangeLoc }) {
     if (first.current) { first.current = false; setExisting([...m.values()].reduce((a, b) => a + b, 0)) }
   }, (e) => setToast(e.message)), [sid, loc.id])
 
+  const [lim, setLim] = useState(100)
   useEffect(() => onSnapshot(
-    query(collection(db, 'sessions', sid, 'scans'), where('locationId', '==', loc.id), orderBy('at', 'desc'), limit(100)),
+    query(collection(db, 'sessions', sid, 'scans'), where('locationId', '==', loc.id), orderBy('at', 'desc'), limit(lim)),
     (sn) => setScans(sn.docs.map((d) => ({ id: d.id, pending: d.metadata.hasPendingWrites, ...d.data({ serverTimestamps: 'estimate' }) }))),
-    (e) => setToast(e.message)), [sid, loc.id])
+    (e) => setToast(e.message)), [sid, loc.id, lim])
 
   // Photo pending: flag the design once per device when it has no image yet.
   useEffect(() => {
@@ -346,6 +347,7 @@ function ScanView({ session, loc, onChangeLoc }) {
             })}
             {!rows.length && <li className="py-2 text-sm text-slate-500">No scans yet.</li>}
           </ul>
+          {scans.length >= lim && <button className="mt-2 text-sm underline text-slate-600" onClick={() => setLim((n) => n + 300)}>Show more (older scans)</button>}
         </Card>
       ) : (
         <Card className="!p-3">
