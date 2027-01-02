@@ -56,7 +56,6 @@ export default function Photos() {
   const locs = useLocations()
   const myLoc = locs.list.find((l) => l.id === localStorage.getItem('loc'))?.name || ''
   const [onlyMine, setOnlyMine] = useState(false)
-  const [find, setFind] = useState('')
   const mySid = localStorage.getItem('sid') || '', myLocId = localStorage.getItem('loc') || ''
   const [myGids, setMyGids] = useState(null)   // designs with pieces counted at this device's location in its session
   useEffect(() => {
@@ -90,7 +89,7 @@ export default function Photos() {
     const col = collection(db, 'groups')
     const q = mode === 'flagged'
       ? query(col, where('needsPhoto', '==', true), limit(300))
-      : query(col, where('imageUrl', '==', ''), limit(2000))
+      : query(col, where('imageUrl', '==', ''), limit(1000))
     return onSnapshot(q, (sn) => setRows(sn.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.lastScanned?.toMillis?.() ?? 9e15) - (a.lastScanned?.toMillis?.() ?? 9e15))), setErr)
   }, [mode])
 
@@ -98,13 +97,9 @@ export default function Photos() {
     let l = rows
     if (mode === 'flagged') l = l.filter((r) => !r.imageUrl || mine.current.has(r.id))   // a design that already has a photo is not listed, unless its photo was just added here
     if (mode === 'flagged' && onlyMine && myGids) l = l.filter((r) => myGids.has(r.id))
-    if (mode === 'all') {
-      const q = find.trim().toLowerCase()
-      if (q) l = l.filter((r) => `${r.itemName} ${r.brand} ${r.style}`.toLowerCase().includes(q))
-      l = [...l].sort((a, b) => String(a.itemName).localeCompare(String(b.itemName), undefined, { numeric: true })).slice(0, 100)
-    }
+    if (mode === 'all') l = l.filter((r) => r.lastScanned)   // only designs that were scanned at least once
     return l
-  }, [rows, mode, onlyMine, myGids, up, find]) // eslint-disable-line
+  }, [rows, mode, onlyMine, myGids, up]) // eslint-disable-line
   const cur = shown.find((r) => r.id === active) || shown[0]
   const curId = cur?.id
   useEffect(() => {   // a new design is opened: load its values into the form
@@ -192,7 +187,6 @@ export default function Photos() {
         <span className="text-sm text-slate-500">{shown.length} design{shown.length === 1 ? '' : 's'}{mode === 'flagged' && onlyMine && myGids ? ` at ${myLoc}` : ''}</span>
         {mode === 'flagged' && myLoc && mySid && <button onClick={() => setOnlyMine((v) => !v)} className="text-sm underline text-slate-600">{onlyMine ? 'Show all locations' : `Only ${myLoc}`}</button>}
       </div>
-      {mode === 'all' && <div><input className={inp} placeholder="Search design number, name or brand" value={find} onChange={(e) => setFind(e.target.value)} /><p className="text-xs text-slate-500 mt-1">{rows.length} designs have no photo. Showing the first 100 matches; type to narrow down.</p></div>}
       <p className="text-sm text-slate-600">New designs appear here when scanned. Check the details, add the photo, then press Save and next. One photo is shared by every size.</p>
       <p className={`text-xs ${rateInfo.includes('not be read') || rateInfo.includes('none') ? 'text-red-600' : 'text-slate-400'}`}>{rateInfo}</p>
       <LastScan cat={cat} />
