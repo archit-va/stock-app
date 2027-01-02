@@ -11,7 +11,7 @@ export function writeScan({ sid, locId, barcode, qty, source, user, onErr, tag }
   b.set(doc(db, 'sessions', sid, 'counts', `${locId}__${barcode}`),
     { barcode, locationId: locId, qty: increment(qty), u: serverTimestamp() }, { merge: true })
   b.set(doc(db, 'sessions', sid, 'stats', user.uid),
-    { name: user.name, scans: increment(qty), last: serverTimestamp(), h: { [hourKey()]: increment(qty) } }, { merge: true })
+    { name: user.name, scans: increment(qty), last: serverTimestamp(), h: { [hourKey()]: increment(qty) }, ...(qty > 0 ? { lastBarcode: barcode, lastAt: serverTimestamp() } : {}) }, { merge: true })
   return b.commit().catch((e) => onErr?.(e))
 }
 

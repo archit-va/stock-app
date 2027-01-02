@@ -19,9 +19,12 @@ function LastScan({ cat }) {
   const [last, setLast] = useState(null)
   useEffect(() => {
     if (!sid) return
-    return onSnapshot(query(collection(db, 'sessions', sid, 'scans'), orderBy('at', 'desc'), limit(5)),
-      (sn) => setLast(sn.docs.map((d) => d.data()).find((x) => x.qty > 0 && cat.map.get(x.barcode)) || null), () => {})
-  }, [sid, cat.map])
+    return onSnapshot(collection(db, 'sessions', sid, 'stats'), (sn) => {
+      let best = null
+      sn.forEach((d) => { const x = d.data(); const t = x.lastAt?.toMillis?.(); if (x.lastBarcode && t && (!best || t > best.t)) best = { t, barcode: x.lastBarcode } })
+      setLast(best)
+    }, () => {})
+  }, [sid])
   const row = last && cat.map.get(last.barcode)
   const g = useGroupLive(row?.[4])
   if (!row || !g.loaded) return null
