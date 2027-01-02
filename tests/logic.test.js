@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { stockWithoutSample, splitLoc } from '../src/lib/nosample.js'
 import { hit, tokens } from '../src/lib/search.js'
 import assert from 'node:assert/strict'
 import { norm, makeGid, chunkOf, CHUNKS, chunkObjects } from '../src/lib/keys.js'
@@ -168,4 +169,16 @@ test('search: every word narrows, numbers match prices exactly', () => {
   assert.ok(!hit(tokens('IS kurti 2100'), hay, [1200, 12100]))
   assert.ok(!hit(tokens('IS saree'), hay, []))
   assert.ok(hit(tokens('  '), hay, []))
+})
+
+test('stock without sample: per shop, by design', () => {
+  const r = (loc, gid, qty, size = 'M') => ({ loc, gid, qty, size, name: gid, brand: 'B', style: '', cost: qty * 100, vrate: qty * 200, barcode: gid + size })
+  assert.deepEqual(splitLoc('Radha Kripa Imperia - Retail Samples'), { shop: 'Radha Kripa Imperia', kind: 'sample' })
+  const out = stockWithoutSample([
+    r('Radha Kripa Bhatar - Stock', 'A', 3), r('Radha Kripa Bhatar - Stock', 'A', 2, 'L'), // no sample at Bhatar -> listed
+    r('Radha Kripa Bhatar - Stock', 'B', 1), r('Radha Kripa Bhatar - Samples', 'B', 1),     // has sample -> not listed
+    r('Radha Kripa Imperia - Stock', 'B', 4), r('Radha Kripa Imperia - Wholesale Samples', 'C', 1), // B has a sample only at Bhatar -> listed for Imperia
+  ])
+  assert.deepEqual(out.map((x) => x.shop + ':' + x.gid + ':' + x.stock).sort(), ['Radha Kripa Bhatar:A:5', 'Radha Kripa Imperia:B:4'])
+  assert.equal(out.find((x) => x.gid === 'A').sizeText, 'M × 3 · L × 2')
 })

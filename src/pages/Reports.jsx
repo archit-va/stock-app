@@ -8,6 +8,7 @@ import { useLocations } from '../hooks'
 import { loadCounts } from '../reportData'
 import { buildRows, DIMS as BASE_DIMS, grid, groupBy, MEAS, pareto, totals } from '../lib/pivot'
 import { exportXlsx } from '../lib/xl'
+import { stockWithoutSample } from '../lib/nosample'
 import Thumb from '../components/Thumb'
 import ItemDialog from '../components/ItemDialog'
 import { Badge, btn, btn2, Card, Err, inp } from '../ui'
@@ -148,6 +149,14 @@ export default function Reports() {
   const ps = useSort({ key: '', dir: 1 })
   const sortedGroups = ps.sort(groups, (g, k) => (k === 'label' ? g.label : g[k] ?? 0))
   const cs = useSort({ key: '', dir: 1 })
+  const ns = useSort({ key: 'shop', dir: 1 })
+  const noSample = useMemo(() => {
+    const t = tokens(text)
+    const l = stockWithoutSample(allRows).filter((g) => (!fBrand.size || fBrand.has(g.brand)) &&
+      (!t.length || hit(t, `${g.shop} ${g.name} ${g.brand} ${g.style} ${g.sizeText}`.toLowerCase(), [])))
+    return ns.sort(l, (g, k) => (['shop', 'name', 'brand', 'style'].includes(k) ? String(g[k]) : g[k] ?? 0))
+  }, [allRows, fBrand, text, ns.st]) // eslint-disable-line
+  const exportNoSample = () => exportXlsx('stock-without-sample.xlsx', { 'Stock without sample': [['Shop', 'Design', 'Brand', 'Style', 'Sizes in stock', 'Pieces', 'Value at cost'], ...noSample.map((g) => [g.shop, g.name, g.brand, g.style, g.sizeText, g.stock, g.cost])] })
   const pm = prices.size ? 'cost' : 'pieces'
 
   const brands = useMemo(() => [...new Set(allRows.map((r) => r.brand))].sort().map((v) => ({ value: v, label: v })), [allRows])
@@ -206,7 +215,7 @@ export default function Reports() {
           <input className={`${inp} max-w-[11rem]`} placeholder="Search…" value={text} onChange={(e) => setText(e.target.value)} />
         </div>
         <div className="flex gap-1 mt-2 flex-wrap">
-          {[['overview', 'Overview'], ['pivot', 'Pivot'], ['analytics', 'Analytics'], ['compare', 'Compare']].map(([k, l]) => (
+          {[['overview', 'Overview'], ['pivot', 'Pivot'], ['analytics', 'Analytics'], ['compare', 'Compare'], ['nosample', 'Stock without sample']].map(([k, l]) => (
             <button key={k} onClick={() => setTab(k)} className={`px-3 py-1.5 rounded-full text-sm ${tab === k ? 'bg-slate-900 text-white' : 'bg-white border border-slate-300'}`}>{l}</button>
           ))}
           <button className={`${btn2} ml-auto`} onClick={() => window.print()}>Print / PDF</button>
@@ -314,6 +323,42 @@ export default function Reports() {
             </ul>
           </Card>
         </>
+      )}
+
+      {counts && tab === 'nosample' && (
+        <Card>
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <h3 className="font-semibold">Stock without sample</h3>
+            <span className="text-sm text-slate-500">{noSample.length} row{noSample.length === 1 ? '' : 's'} · designs counted at a shop's Stock location and at none of that shop's Samples locations</span>
+            <button className={`${btn2} ml-auto print:hidden`} onClick={exportNoSample} disabled={!noSample.length}>Download Excel</button>
+          </div>
+          {!noSample.length ? <p className="text-sm text-slate-500">Nothing to list. Every design in stock has a sample in the same shop (or nothing is counted at a Stock location yet).</p> : (
+            <div className="overflow-x-auto">
+              <table className="text-sm w-full">
+                <thead><tr className="text-left text-xs text-slate-500">
+                  <SortTh s={ns} k="shop" text className="px-2 py-1">Shop</SortTh>
+                  <SortTh s={ns} k="name" text className="px-2 py-1">Design</SortTh>
+                  <SortTh s={ns} k="brand" text className="px-2 py-1">Brand</SortTh>
+                  <th className="px-2 py-1">Sizes in stock</th>
+                  <SortTh s={ns} k="stock" className="px-2 py-1">Pieces</SortTh>
+                  {prices.size > 0 && <SortTh s={ns} k="cost" className="px-2 py-1">Value at cost</SortTh>}
+                </tr></thead>
+                <tbody>
+                  {noSample.map((g) => (
+                    <tr key={g.shop + g.gid} className="border-t border-slate-100">
+                      <td className="px-2 py-1">{g.shop}</td>
+                      <td className="px-2 py-1"><button className="underline text-left" onClick={() => setOpenGid(g.gid)}>{g.name}{g.style && g.style !== '-' ? ` · ${g.style}` : ''}</button></td>
+                      <td className="px-2 py-1">{g.brand}</td>
+                      <td className="px-2 py-1 text-slate-600">{g.sizeText}</td>
+                      <td className="px-2 py-1 text-right">{num(g.stock)}</td>
+                      {prices.size > 0 && <td className="px-2 py-1 text-right">{inr(g.cost)}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
       )}
 
       {counts && tab === 'compare' && (
