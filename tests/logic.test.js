@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { hit, tokens } from '../src/lib/search.js'
 import assert from 'node:assert/strict'
 import { norm, makeGid, chunkOf, CHUNKS, chunkObjects } from '../src/lib/keys.js'
 import { parseSheetRows } from '../src/lib/parse.js'
@@ -159,4 +160,12 @@ test('rate edits: all sizes of a design change and lock; other designs untouched
 import { formatVersion } from '../src/lib/version.js'
 test('version numbers', () => {
   assert.equal(formatVersion(4), '1.04'); assert.equal(formatVersion(99), '1.99'); assert.equal(formatVersion(100), '2.00'); assert.equal(formatVersion(101), '2.01')
+})
+
+test('search: every word narrows, numbers match prices exactly', () => {
+  const hay = 'kurti is 3 pcs set m 77883 8511491710'
+  assert.ok(hit(tokens('IS kurti 2100'), hay, [1200, 2100]))
+  assert.ok(!hit(tokens('IS kurti 2100'), hay, [1200, 12100]))
+  assert.ok(!hit(tokens('IS saree'), hay, []))
+  assert.ok(hit(tokens('  '), hay, []))
 })

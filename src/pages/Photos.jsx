@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
+import { collection, doc, documentId, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
 import { db } from '../firebase'
 import { useCatalog } from '../catalog'
 import { startGroupPhoto, useGroupLive } from '../groups'
@@ -93,13 +93,42 @@ export default function Photos() {
     return onSnapshot(q, (sn) => setRows(sn.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.lastScanned?.toMillis?.() ?? 9e15) - (a.lastScanned?.toMillis?.() ?? 9e15))), setErr)
   }, [mode])
 
+  // Designs with no photo that have pieces counted in this device's session, even if their "needs a photo" mark is missing.
+  const [cnt, setCnt] = useState(null)
+  useEffect(() => {
+    if (!mySid) { setCnt(null); return }
+    return onSnapshot(collection(db, 'sessions', mySid, 'counts'), (sn) => {
+      const g = new Set()
+      sn.forEach((d) => { const x = d.data(); if (x.qty > 0) { const e = cat.map.get(x.barcode) || cat.news?.get(x.barcode); if (e?.[4]) g.add(e[4]) } })
+      setCnt(g)
+    }, () => setCnt(null))
+  }, [mySid, cat.map, cat.news])
+  const [extra, setExtra] = useState([])
+  const rowKey = rows.map((r) => r.id).join('|')
+  const cntKey = cnt ? [...cnt].sort().join('|') : ''
+  useEffect(() => {
+    if (mode !== 'flagged' || !cnt) { setExtra([]); return }
+    const have = new Set(rows.map((r) => r.id))
+    const missing = [...cnt].filter((g) => !have.has(g))
+    let on = true
+    ;(async () => {
+      const out = []
+      for (let i = 0; i < missing.length; i += 30) {
+        const sn = await getDocs(query(collection(db, 'groups'), where(documentId(), 'in', missing.slice(i, i + 30))))
+        sn.forEach((d) => { if (!d.data().imageUrl) out.push({ id: d.id, ...d.data() }) })
+      }
+      if (on) setExtra(out)
+    })().catch(() => {})
+    return () => { on = false }
+  }, [mode, rowKey, cntKey]) // eslint-disable-line
+
   const shown = useMemo(() => {
-    let l = rows
+    let l = mode === 'flagged' ? [...rows, ...extra.filter((x) => !rows.some((r) => r.id === x.id))] : rows
     if (mode === 'flagged') l = l.filter((r) => !r.imageUrl || mine.current.has(r.id))   // a design that already has a photo is not listed, unless its photo was just added here
     if (mode === 'flagged' && onlyMine && myGids) l = l.filter((r) => myGids.has(r.id))
     if (mode === 'all') l = l.filter((r) => r.lastScanned)   // only designs that were scanned at least once
     return l
-  }, [rows, mode, onlyMine, myGids, up]) // eslint-disable-line
+  }, [rows, extra, mode, onlyMine, myGids, up]) // eslint-disable-line
   const cur = shown.find((r) => r.id === active) || shown[0]
   const curId = cur?.id
   useEffect(() => {   // a new design is opened: load its values into the form

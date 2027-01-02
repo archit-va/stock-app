@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { hit, tokens } from '../../lib/search'
+import { barcodesByGid } from '../../lib/rates'
 import { collection, doc, getDoc, getDocs, query, setDoc, where, writeBatch } from 'firebase/firestore'
 import { decodeImage, renderPixels } from '../../lib/image'
 import { detectColour } from '../../lib/colour'
@@ -31,10 +33,13 @@ export default function Designs() {
 
   useEffect(() => { getDoc(doc(db, 'settings', 'customFields')).then((d) => setFields(d.data()?.fields || [])).catch(() => {}) }, [])
 
-  const match = (t) => (d) => `${d.brand} ${d.name} ${d.style}`.toLowerCase().includes(t.trim().toLowerCase())
-  const list = useMemo(() => cat.designs.filter(match(q)).filter((d) => !cfilter || cmap?.get(d.gid) === cfilter).slice(0, 40), [cat.designs, q, cfilter, cmap]) // eslint-disable-line
+  const [pmap, setPmap] = useState(new Map())   // barcode -> [pur, mrp, rate, wp], so a number in the search matches a price
+  useEffect(() => { cat.loadPrices().then(setPmap).catch(() => {}) }, [cat.status]) // eslint-disable-line
+  const byG = useMemo(() => barcodesByGid(cat.map), [cat.map])
+  const match = (t) => { const tk = tokens(t); return (d) => hit(tk, `${d.brand} ${d.name} ${d.style} ${cmap?.get(d.gid) || ''}`.toLowerCase(), (byG.get(d.gid) || []).flatMap((b) => (pmap.get(b) || []).filter((n) => typeof n === 'number'))) }
+  const list = useMemo(() => cat.designs.filter(match(q)).filter((d) => !cfilter || cmap?.get(d.gid) === cfilter).slice(0, 40), [cat.designs, q, cfilter, cmap, pmap, byG]) // eslint-disable-line
   const colourCounts = useMemo(() => { const m = new Map(); cmap?.forEach((c) => m.set(c, (m.get(c) || 0) + 1)); return [...m].sort((a, b) => b[1] - a[1]) }, [cmap])
-  const targets = useMemo(() => (tq.trim() ? cat.designs.filter(match(tq)).slice(0, 8) : []), [cat.designs, tq]) // eslint-disable-line
+  const targets = useMemo(() => (tq.trim() ? cat.designs.filter(match(tq)).slice(0, 8) : []), [cat.designs, tq, pmap, byG, cmap]) // eslint-disable-line
 
   const guard = (fn) => async (...a) => { setErr(null); try { await fn(...a) } catch (e) { setErr(e); setBusy('') } }
 

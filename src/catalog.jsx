@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { hit, tokens } from './lib/search'
 import { collection, doc, getDoc, onSnapshot } from 'firebase/firestore'
 import { db } from './firebase'
 import { useAuth } from './auth'
@@ -80,16 +81,21 @@ export function CatalogProvider({ children }) {
     return ratesRef.current
   }, [])
 
+  useEffect(() => { if (st.status === 'ready') { loadRates().catch(() => {}); loadPrices().catch(() => {}) } }, [st.status, loadRates, loadPrices])
+
   const value = useMemo(() => {
     const { map } = st
     const lookup = (b) => map.get(b) || news.get(b) || null
     const all = () => [...map.entries(), ...news.entries()]
     const search = (q) => {
-      const t = q.toLowerCase().split(/\s+/).filter(Boolean)
+      const t = tokens(q)
       const res = []
+      const pr = pricesRef.current, rt = ratesRef.current
       for (const [b, e] of all()) {
         const hay = `${e[0]} ${e[1]} ${e[2]} ${e[3]} ${b}`.toLowerCase()
-        if (t.every((x) => hay.includes(x))) { res.push([b, e]); if (res.length >= 30) break }
+        const p = pr?.get(b)
+        const nums = p ? p.filter((n) => typeof n === 'number') : (typeof rt?.get(b) === 'number' ? [rt.get(b)] : [])
+        if (hit(t, hay, nums)) { res.push([b, e]); if (res.length >= 30) break }
       }
       return res
     }

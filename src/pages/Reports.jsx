@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { hit, tokens } from '../lib/search'
 import { collection, doc, getCountFromServer, getDoc, getDocs, onSnapshot, orderBy, query, where } from 'firebase/firestore'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../firebase'
@@ -136,9 +137,9 @@ export default function Reports() {
   }) : rs)
   const allRows = useMemo(() => (counts ? decorate(buildRows(counts, { lookup: cat.lookup, prices, locName })) : []), [counts, cat.lookup, prices, locName, details, cfields]) // eslint-disable-line
   const rows = useMemo(() => {
-    const t = text.trim().toLowerCase()
+    const t = tokens(text)
     return allRows.filter((r) => (!fLoc.size || fLoc.has(r.locationId)) && (!fBrand.size || fBrand.has(r.brand)) && (!fSize.size || fSize.has(r.size)) &&
-      (!t || `${r.name} ${r.brand} ${r.style} ${r.barcode}`.toLowerCase().includes(t)))
+      (!t.length || hit(t, `${r.name} ${r.brand} ${r.style} ${r.size} ${r.colour || ''} ${cfields.map((f) => r['cf_' + f.key] || '').join(' ')} ${r.barcode}`.toLowerCase(), [r.pur, r.mrp, r.rate, r.wp].filter((n) => typeof n === 'number'))))
   }, [allRows, fLoc, fBrand, fSize, text])
 
   const tot = useMemo(() => totals(rows), [rows])
