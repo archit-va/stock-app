@@ -64,6 +64,7 @@ export default function Photos() {
     }, () => setMyGids(null))
   }, [onlyMine, mySid, myLocId, cat.map, cat.news])
   const [up, setUp] = useState({})   // gid -> 'up' | 'fail'
+  const mine = useRef(new Set())   // designs photographed on this screen: stay listed until Save and next
   const files = useRef({}), labels = useRef({}), touched = useRef({})
   const byGid = useMemo(() => barcodesByGid(cat.map), [cat.map])
 
@@ -89,7 +90,12 @@ export default function Photos() {
     return onSnapshot(q, (sn) => setRows(sn.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.lastScanned?.toMillis?.() ?? 9e15) - (a.lastScanned?.toMillis?.() ?? 9e15))), setErr)
   }, [mode])
 
-  const shown = useMemo(() => (mode === 'flagged' && onlyMine && myGids ? rows.filter((r) => myGids.has(r.id)) : rows), [rows, mode, onlyMine, myGids])
+  const shown = useMemo(() => {
+    let l = rows
+    if (mode === 'flagged') l = l.filter((r) => !r.imageUrl || mine.current.has(r.id))   // a design that already has a photo is not listed, unless its photo was just added here
+    if (mode === 'flagged' && onlyMine && myGids) l = l.filter((r) => myGids.has(r.id))
+    return l
+  }, [rows, mode, onlyMine, myGids, up]) // eslint-disable-line
   const cur = shown.find((r) => r.id === active) || shown[0]
   const curId = cur?.id
   useEffect(() => {   // a new design is opened: load its values into the form
@@ -116,7 +122,7 @@ export default function Photos() {
   // Step 1 (shrink + preview) takes a moment; the upload then runs in the background so you can carry on.
   async function pick(r, file) {
     if (!file) return
-    files.current[r.id] = file; labels.current[r.id] = label(r)
+    files.current[r.id] = file; labels.current[r.id] = label(r); mine.current.add(r.id)
     setBusy('photo'); setErr(null); mark(r.id, 'up')
     try {
       const { done } = await startGroupPhoto(r.id, file, { colourSrc: r.colourSrc })
