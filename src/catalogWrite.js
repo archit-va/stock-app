@@ -88,7 +88,7 @@ export async function applyNewItems({ existing, existingPrices = new Map(), onPr
     cat.set(d.id, [x.name, x.brand, x.size || '', x.style || '', x.gid]); tc.add(chunkOf(d.id)); added++
     const price = [num(x.pur), num(x.mrp), num(x.rate), num(x.wp)]
     if (price.some((v) => v !== null)) { pr.set(d.id, price); tp.add(chunkOf(d.id)); if (price[2] !== null) tr.add(chunkOf(d.id)) }
-    if (x.colour || (x.custom && Object.keys(x.custom).length)) gids.set(x.gid, x)
+    gids.set(x.gid, x)   // every new item gets its design record, so it can be listed for a photo
   })
   // Design records: fill colour and custom fields only where the design has none yet.
   for (const [gid, x] of gids) {

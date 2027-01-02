@@ -233,6 +233,10 @@ function ScanView({ session, loc, onChangeLoc }) {
       await setDoc(doc(db, 'newItems', unknown), { ...item, ...extra, by: name, at: serverTimestamp() })
       if (role === 'admin') { await applyNewItems({ existing: cat.map, existingPrices: await cat.loadPrices() }); await cat.reload() }
     } catch (e) { return onErr(new Error('Could not add the item (it may already exist): ' + e.message)) }
+    try {   // make sure the design record exists and is marked "needs a photo", without waiting for the scan card
+      const gs = await getDoc(doc(db, 'groups', item.gid))
+      if (!gs.exists() || !gs.data().imageUrl) await flagNeedsPhoto(item.gid, { brand: item.brand, style: item.style, name: item.name }, loc.name, gs.exists())
+    } catch (e) { onErr(new Error('Item added, but it could not be listed for a photo: ' + (e.message || e))) }
     const code = unknown
     setUnknown(null)
     add(code, 1, 'scan')
