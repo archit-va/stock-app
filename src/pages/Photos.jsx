@@ -55,7 +55,7 @@ export default function Photos() {
   const [dlg, setDlg] = useState('')
   const locs = useLocations()
   const myLoc = locs.list.find((l) => l.id === localStorage.getItem('loc'))?.name || ''
-  const [onlyMine, setOnlyMine] = useState(false)
+  const [onlyMine, setOnlyMine] = useState(true)
   const [showAll, setShowAll] = useState(false)
   const mySid = localStorage.getItem('sid') || '', myLocId = localStorage.getItem('loc') || ''
   const [myGids, setMyGids] = useState(null)   // designs with pieces counted at this device's location in its session
