@@ -149,13 +149,19 @@ export default function Reports() {
   const ps = useSort({ key: '', dir: 1 })
   const sortedGroups = ps.sort(groups, (g, k) => (k === 'label' ? g.label : g[k] ?? 0))
   const cs = useSort({ key: '', dir: 1 })
-  const ns = useSort({ key: 'shop', dir: 1 })
-  const noSample = useMemo(() => {
+  const [nsBy, setNsBy] = useState('shop'), [nsShop, setNsShop] = useState('')
+  const noSampleAll = useMemo(() => {
     const t = tokens(text)
-    const l = stockWithoutSample(allRows).filter((g) => (!fBrand.size || fBrand.has(g.brand)) &&
+    return stockWithoutSample(allRows).filter((g) => (!fBrand.size || fBrand.has(g.brand)) &&
       (!t.length || hit(t, `${g.shop} ${g.name} ${g.brand} ${g.style} ${g.sizeText}`.toLowerCase(), [])))
-    return ns.sort(l, (g, k) => (['shop', 'name', 'brand', 'style'].includes(k) ? String(g[k]) : g[k] ?? 0))
-  }, [allRows, fBrand, text, ns.st]) // eslint-disable-line
+  }, [allRows, fBrand, text]) // eslint-disable-line
+  const nsShops = useMemo(() => [...new Set(noSampleAll.map((g) => g.shop))].sort(), [noSampleAll])
+  const noSample = useMemo(() => {
+    const l = noSampleAll.filter((g) => !nsShop || g.shop === nsShop)
+    const by = { shop: (x, y) => x.shop.localeCompare(y.shop) || String(x.name).localeCompare(String(y.name), undefined, { numeric: true }),
+      name: (x, y) => String(x.name).localeCompare(String(y.name), undefined, { numeric: true }), stock: (x, y) => y.stock - x.stock, cost: (x, y) => y.cost - x.cost }
+    return [...l].sort(by[nsBy])
+  }, [noSampleAll, nsShop, nsBy])
   const exportNoSample = () => exportXlsx('stock-without-sample.xlsx', { 'Stock without sample': [['Shop', 'Design', 'Brand', 'Style', 'Sizes in stock', 'Pieces', 'Value at cost'], ...noSample.map((g) => [g.shop, g.name, g.brand, g.style, g.sizeText, g.stock, g.cost])] })
   const pm = prices.size ? 'cost' : 'pieces'
 
@@ -327,36 +333,36 @@ export default function Reports() {
 
       {counts && tab === 'nosample' && (
         <Card>
-          <div className="flex flex-wrap items-center gap-2 mb-2">
+          <div className="flex flex-wrap items-center gap-2 mb-1">
             <h3 className="font-semibold">Stock without sample</h3>
-            <span className="text-sm text-slate-500">{noSample.length} row{noSample.length === 1 ? '' : 's'} · designs counted at a shop's Stock location and at none of that shop's Samples locations</span>
+            <span className="text-sm text-slate-500">{noSample.length} design{noSample.length === 1 ? '' : 's'}</span>
             <button className={`${btn2} ml-auto print:hidden`} onClick={exportNoSample} disabled={!noSample.length}>Download Excel</button>
           </div>
+          <p className="text-xs text-slate-500 mb-2">Counted at a shop's Stock location and at none of that shop's Samples locations.</p>
+          <div className="flex flex-wrap gap-1 items-center mb-3 print:hidden">
+            {[['', 'All shops'], ...nsShops.map((x) => [x, x])].map(([k, l]) => (
+              <button key={k} onClick={() => setNsShop(k)} className={`px-3 py-1 rounded-full text-sm ${nsShop === k ? 'bg-slate-900 text-white' : 'bg-white border border-slate-300'}`}>{l}</button>
+            ))}
+            <select className={`${inp} max-w-[9rem] ml-auto`} value={nsBy} onChange={(e) => setNsBy(e.target.value)}>
+              <option value="shop">Sort: shop</option><option value="name">Sort: design</option><option value="stock">Sort: pieces</option>{prices.size > 0 && <option value="cost">Sort: value</option>}
+            </select>
+          </div>
           {!noSample.length ? <p className="text-sm text-slate-500">Nothing to list. Every design in stock has a sample in the same shop (or nothing is counted at a Stock location yet).</p> : (
-            <div className="overflow-x-auto">
-              <table className="text-sm w-full">
-                <thead><tr className="text-left text-xs text-slate-500">
-                  <SortTh s={ns} k="shop" text className="px-2 py-1">Shop</SortTh>
-                  <SortTh s={ns} k="name" text className="px-2 py-1">Design</SortTh>
-                  <SortTh s={ns} k="brand" text className="px-2 py-1">Brand</SortTh>
-                  <th className="px-2 py-1">Sizes in stock</th>
-                  <SortTh s={ns} k="stock" className="px-2 py-1">Pieces</SortTh>
-                  {prices.size > 0 && <SortTh s={ns} k="cost" className="px-2 py-1">Value at cost</SortTh>}
-                </tr></thead>
-                <tbody>
-                  {noSample.map((g) => (
-                    <tr key={g.shop + g.gid} className="border-t border-slate-100">
-                      <td className="px-2 py-1">{g.shop}</td>
-                      <td className="px-2 py-1"><button className="underline text-left" onClick={() => setOpenGid(g.gid)}>{g.name}{g.style && g.style !== '-' ? ` · ${g.style}` : ''}</button></td>
-                      <td className="px-2 py-1">{g.brand}</td>
-                      <td className="px-2 py-1 text-slate-600">{g.sizeText}</td>
-                      <td className="px-2 py-1 text-right">{num(g.stock)}</td>
-                      {prices.size > 0 && <td className="px-2 py-1 text-right">{inr(g.cost)}</td>}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                {noSample.slice(0, limitN).map((g) => (
+                  <button key={g.shop + g.gid} onClick={() => setOpenGid(g.gid)} className="rounded-xl border border-slate-200 p-2 text-sm text-left bg-white">
+                    <Thumb gid={g.gid} size={150} />
+                    <div className="font-medium mt-1 leading-tight">{g.name}{g.style && g.style !== '-' ? ` · ${g.style}` : ''}</div>
+                    <div className="text-slate-600 text-xs">{g.brand}</div>
+                    <div className="mt-1"><span className="text-xs rounded-full bg-amber-100 text-amber-800 px-2 py-0.5">{g.shop}: no sample</span></div>
+                    <div className="text-xs text-slate-500 mt-1">{g.sizeText}</div>
+                    <div className="font-medium">{num(g.stock)} pcs{prices.size > 0 ? ` · ${inr(g.cost)}` : ''}</div>
+                  </button>
+                ))}
+              </div>
+              {noSample.length > limitN && <button className={`${btn2} mt-2 print:hidden`} onClick={() => setLimitN(limitN + 48)}>Show more</button>}
+            </>
           )}
         </Card>
       )}
