@@ -95,9 +95,12 @@ export function CatalogProvider({ children }) {
         const hay = `${e[0]} ${e[1]} ${e[2]} ${e[3]} ${b}`.toLowerCase()
         const p = pr?.get(b)
         const nums = p ? p.filter((n) => typeof n === 'number') : (typeof rt?.get(b) === 'number' ? [rt.get(b)] : [])
-        if (hit(t, hay, nums)) { res.push([b, e]); if (res.length >= 30) break }
+        if (hit(t, hay, nums)) res.push([b, e])
       }
-      return res
+      // Newest first: items quick-added by staff, then the highest barcodes (new barcodes are the largest numbers).
+      const isNew = (b) => (news.has(b) ? 1 : 0)
+      res.sort((x, y) => isNew(y[0]) - isNew(x[0]) || y[0].length - x[0].length || (x[0] < y[0] ? 1 : x[0] > y[0] ? -1 : 0))
+      return res.slice(0, 60)
     }
     const dm = new Map()
     for (const [, e] of all()) {
