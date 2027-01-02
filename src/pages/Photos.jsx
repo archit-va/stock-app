@@ -53,6 +53,16 @@ export default function Photos() {
   const locs = useLocations()
   const myLoc = locs.list.find((l) => l.id === localStorage.getItem('loc'))?.name || ''
   const [onlyMine, setOnlyMine] = useState(false)
+  const mySid = localStorage.getItem('sid') || '', myLocId = localStorage.getItem('loc') || ''
+  const [myGids, setMyGids] = useState(null)   // designs with pieces counted at this device's location in its session
+  useEffect(() => {
+    if (!onlyMine || !mySid || !myLocId) { setMyGids(null); return }
+    return onSnapshot(query(collection(db, 'sessions', mySid, 'counts'), where('locationId', '==', myLocId)), (sn) => {
+      const g = new Set()
+      sn.forEach((d) => { const x = d.data(); if (x.qty > 0) { const e = cat.map.get(x.barcode) || cat.news?.get(x.barcode); if (e?.[4]) g.add(e[4]) } })
+      setMyGids(g)
+    }, () => setMyGids(null))
+  }, [onlyMine, mySid, myLocId, cat.map, cat.news])
   const [up, setUp] = useState({})   // gid -> 'up' | 'fail'
   const files = useRef({}), labels = useRef({}), touched = useRef({})
   const byGid = useMemo(() => barcodesByGid(cat.map), [cat.map])
@@ -79,7 +89,7 @@ export default function Photos() {
     return onSnapshot(q, (sn) => setRows(sn.docs.map((d) => ({ id: d.id, ...d.data() }))), setErr)
   }, [mode])
 
-  const shown = useMemo(() => (mode === 'flagged' && myLoc && onlyMine ? rows.filter((r) => r.lastLoc === myLoc) : rows), [rows, mode, myLoc, onlyMine])
+  const shown = useMemo(() => (mode === 'flagged' && onlyMine && myGids ? rows.filter((r) => myGids.has(r.id)) : rows), [rows, mode, onlyMine, myGids])
   const cur = shown.find((r) => r.id === active) || shown[0]
   const curId = cur?.id
   useEffect(() => {   // a new design is opened: load its values into the form
@@ -164,8 +174,8 @@ export default function Photos() {
         {[['flagged', 'To check'], ['all', 'No photo yet']].map(([k, l]) => (
           <button key={k} onClick={() => { setMode(k); setActive('') }} className={`px-3 py-1.5 rounded-full text-sm ${mode === k ? 'bg-slate-900 text-white' : 'bg-white border border-slate-300'}`}>{l}</button>
         ))}
-        <span className="text-sm text-slate-500">{shown.length} design{shown.length === 1 ? '' : 's'}{mode === 'flagged' && myLoc && onlyMine ? ` at ${myLoc}` : ''}</span>
-        {mode === 'flagged' && myLoc && <button onClick={() => setOnlyMine((v) => !v)} className="text-sm underline text-slate-600">{onlyMine ? 'Show all locations' : `Only ${myLoc}`}</button>}
+        <span className="text-sm text-slate-500">{shown.length} design{shown.length === 1 ? '' : 's'}{mode === 'flagged' && onlyMine && myGids ? ` at ${myLoc}` : ''}</span>
+        {mode === 'flagged' && myLoc && mySid && <button onClick={() => setOnlyMine((v) => !v)} className="text-sm underline text-slate-600">{onlyMine ? 'Show all locations' : `Only ${myLoc}`}</button>}
       </div>
       <p className="text-sm text-slate-600">New designs appear here when scanned. Check the details, add the photo, then press Save and next. One photo is shared by every size.</p>
       <p className={`text-xs ${rateInfo.includes('not be read') || rateInfo.includes('none') ? 'text-red-600' : 'text-slate-400'}`}>{rateInfo}</p>
