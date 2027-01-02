@@ -94,7 +94,7 @@ export async function applyNewItems({ existing, existingPrices = new Map(), onPr
   for (const [gid, x] of gids) {
     const gref = doc(db, 'groups', gid), gs = await getDoc(gref), old = gs.exists() ? gs.data() : null
     const patch = {}
-    if (!old) Object.assign(patch, { brand: x.brand, style: x.style || '', itemName: x.name, needsPhoto: true })
+    if (!old) Object.assign(patch, { brand: x.brand, style: x.style || '', itemName: x.name, needsPhoto: true, lastScanned: serverTimestamp() })
     if (x.colour && !old?.colour) { patch.colour = x.colour; patch.colourSrc = 'manual' }
     const cu = { ...(x.custom || {}), ...(old?.custom || {}) }
     if (Object.keys(cu).length) patch.custom = cu

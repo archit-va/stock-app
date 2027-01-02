@@ -84,9 +84,9 @@ export default function Photos() {
   useEffect(() => {
     const col = collection(db, 'groups')
     const q = mode === 'flagged'
-      ? query(col, where('needsPhoto', '==', true), orderBy('lastScanned', 'desc'), limit(100))
+      ? query(col, where('needsPhoto', '==', true), limit(300))
       : query(col, where('imageUrl', '==', ''), limit(100))
-    return onSnapshot(q, (sn) => setRows(sn.docs.map((d) => ({ id: d.id, ...d.data() }))), setErr)
+    return onSnapshot(q, (sn) => setRows(sn.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.lastScanned?.toMillis?.() ?? 9e15) - (a.lastScanned?.toMillis?.() ?? 9e15))), setErr)
   }, [mode])
 
   const shown = useMemo(() => (mode === 'flagged' && onlyMine && myGids ? rows.filter((r) => myGids.has(r.id)) : rows), [rows, mode, onlyMine, myGids])
