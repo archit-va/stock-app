@@ -56,6 +56,7 @@ export default function Photos() {
   const locs = useLocations()
   const myLoc = locs.list.find((l) => l.id === localStorage.getItem('loc'))?.name || ''
   const [onlyMine, setOnlyMine] = useState(false)
+  const [showAll, setShowAll] = useState(false)
   const mySid = localStorage.getItem('sid') || '', myLocId = localStorage.getItem('loc') || ''
   const [myGids, setMyGids] = useState(null)   // designs with pieces counted at this device's location in its session
   useEffect(() => {
@@ -124,11 +125,12 @@ export default function Photos() {
 
   const shown = useMemo(() => {
     let l = mode === 'flagged' ? [...rows, ...extra.filter((x) => !rows.some((r) => r.id === x.id))] : rows
+    if (mode === 'flagged' && cnt && !showAll) l = l.filter((r) => cnt.has(r.id) || mine.current.has(r.id))   // default: this session only
     if (mode === 'flagged') l = l.filter((r) => !r.imageUrl || mine.current.has(r.id))   // a design that already has a photo is not listed, unless its photo was just added here
     if (mode === 'flagged' && onlyMine && myGids) l = l.filter((r) => myGids.has(r.id))
     if (mode === 'all') l = l.filter((r) => r.lastScanned)   // only designs that were scanned at least once
     return l
-  }, [rows, extra, mode, onlyMine, myGids, up]) // eslint-disable-line
+  }, [rows, extra, mode, onlyMine, myGids, up, cnt, showAll]) // eslint-disable-line
   const cur = shown.find((r) => r.id === active) || shown[0]
   const curId = cur?.id
   useEffect(() => {   // a new design is opened: load its values into the form
@@ -214,6 +216,7 @@ export default function Photos() {
           <button key={k} onClick={() => { setMode(k); setActive('') }} className={`px-3 py-1.5 rounded-full text-sm ${mode === k ? 'bg-slate-900 text-white' : 'bg-white border border-slate-300'}`}>{l}</button>
         ))}
         <span className="text-sm text-slate-500">{shown.length} design{shown.length === 1 ? '' : 's'}{mode === 'flagged' && onlyMine && myGids ? ` at ${myLoc}` : ''}</span>
+        {mode === 'flagged' && mySid && <button onClick={() => setShowAll((v) => !v)} className="text-sm underline text-slate-600">{showAll ? 'Only this session' : 'Show all designs'}</button>}
         {mode === 'flagged' && myLoc && mySid && <button onClick={() => setOnlyMine((v) => !v)} className="text-sm underline text-slate-600">{onlyMine ? 'Show all locations' : `Only ${myLoc}`}</button>}
       </div>
       <p className="text-sm text-slate-600">New designs appear here when scanned. Check the details, add the photo, then press Save and next. One photo is shared by every size.</p>
